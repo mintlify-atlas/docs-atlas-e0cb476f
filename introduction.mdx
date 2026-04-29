@@ -1,0 +1,95 @@
+---
+title: "FluentFTP: .NET FTP and FTPS client for C# apps"
+description: "FluentFTP is a managed .NET FTP/FTPS client with async/await, SSL/TLS, directory sync, checksums, and 30+ server types. No external dependencies required."
+---
+
+FluentFTP is an open-source, fully managed FTP and FTPS client library for .NET and .NET Standard, written entirely in C# with no external dependencies. It gives you a complete API for connecting to FTP servers, transferring files, managing directories, verifying checksums, and securing connections with SSL/TLS — all from a single NuGet package. Whether you need synchronous simplicity or async/await performance, FluentFTP covers both.
+
+<Note>
+  SFTP (FTP over SSH) is a different protocol and is **not** supported by FluentFTP. For SFTP, use [SSH.NET](https://github.com/sshnet/SSH.NET).
+</Note>
+
+## Key features
+
+FluentFTP is designed to handle everything you need when working with FTP from .NET:
+
+**File management**
+- Upload and download files with progress tracking, retry logic, and hash verification
+- Upload and download entire directories with configurable sync modes (mirror or update)
+- Create, read, write, rename, move, and delete files and folders
+- Recursively list and delete directories
+- Compare local and remote files using checksums (MD5, CRC32, SHA-1, SHA-256, SHA-512)
+- Get and set file permissions (owner, group, other) and CHMOD
+- Throttle transfer speeds with configurable limits
+- Transfer files directly between two FTP servers using the FXP protocol
+
+**FTP protocol**
+- Automatic connection negotiation and detection of working settings (`AutoConnect`)
+- Automatic detection of FTP server software and capabilities
+- Automatic reconnection for broken or degraded sockets
+- Explicit and implicit FTPS (SSL/TLS) for both control and data connections
+- Support for passive and active data connections (PASV, EPSV, PORT, EPRT)
+- All major FTP proxy types: HTTP 1.1, SOCKS4, SOCKS4a, SOCKS5, User@Host, BlueCoat
+- Security hardening against FTP command injection, directory traversal, and parser confusion attacks
+
+**Async support**
+- Full `async`/`await` support via `AsyncFtpClient` for all operations
+- `IAsyncEnumerable` support for streaming directory listings
+- `CancellationToken` support on all async methods
+- Async progress tracking for uploads and downloads
+
+**Extensibility**
+- `ILogger` integration via the `FluentFTP.Logging` package
+- Custom FTP server handlers, listing parsers, proxy types, and filtering rules
+
+## Supported platforms
+
+| Platform | Target |
+|---|---|
+| .NET 4.6.2 | `net462` |
+| .NET 4.7.2 | `net472` |
+| .NET 7.0 | `net7.0` |
+| .NET 8.0 | `net8.0` |
+| .NET 9.0 | `net9.0` |
+| .NET Standard 2.0 | `netstandard2.0` |
+| .NET Standard 2.1 | `netstandard2.1` |
+
+Via .NET Standard, FluentFTP also runs on **Mono 4.6**, **Xamarin.iOS 10.0**, **Xamarin.Android 10.0**, and **Universal Windows Platform 10.0**.
+
+## Supported FTP servers
+
+FluentFTP has been tested against more than 30 FTP server types, including:
+
+<Info>
+  FluentFTP automatically detects the server software and adjusts its behavior accordingly — no manual configuration required for most servers.
+</Info>
+
+- **Azure FTP** — auto-configured by domain detection
+- **Apache FTP**
+- **FileZilla Server**
+- **ProFTPD** — with `SITE RMDIR` and `SITE MKDIR` support
+- **PureFTPd**
+- **VsFTPd**
+- **Serv-U** — with `RMDA` command support
+- **Windows Server / IIS** — Windows-style file listing
+- **OpenVMS** — VMS file listing and path handling
+- **IBM z/OS and OS/400** — realm navigation, file listing, and path support
+- **HP NonStop / Tandem** — NonStop file listing
+- **glFTPd**, **PyFtpdLib**, **BFTPd**, **WuFTPd**, **XLight**, **CrushFTP**, **GlobalScape EFT**, **WS_FTP**, **Titan FTP**, **Solaris FTP**, and more
+
+## Where to go next
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="package" href="/installation">
+    Install FluentFTP via NuGet using the dotnet CLI, Package Manager, or PackageReference.
+  </Card>
+  <Card title="Quick start" icon="rocket" href="/quickstart">
+    Connect to a server, list files, upload and download — step by step.
+  </Card>
+  <Card title="FTPS & SSL/TLS" icon="lock" href="/connecting/ftps-ssl-tls">
+    Secure your connections with explicit or implicit FTPS, including TLS 1.3 via GnuTLS.
+  </Card>
+  <Card title="API reference" icon="code" href="/api/ftp-client">
+    Browse the full `FtpClient` and `AsyncFtpClient` API surface.
+  </Card>
+</CardGroup>

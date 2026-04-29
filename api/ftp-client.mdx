@@ -1,0 +1,524 @@
+---
+title: "FtpClient — synchronous FTP/FTPS client reference"
+description: "Complete API reference for FtpClient, the synchronous blocking FTP/FTPS client class in FluentFTP for .NET. Covers properties, events, and all methods."
+---
+
+`FtpClient` is the synchronous, blocking FTP client in FluentFTP. Every method call blocks the calling thread until the server responds, making it straightforward to use in console apps, background services, and any context where async/await is not required. It implements `IFtpClient` and `IBaseFtpClient`, and is fully disposable. All configuration lives in the attached `FtpConfig` object.
+
+```csharp
+using FluentFTP;
+using System.Net;
+
+var client = new FtpClient("ftp.example.com", new NetworkCredential("user", "pass"));
+client.Connect();
+
+foreach (var item in client.GetListing("/uploads"))
+{
+    Console.WriteLine($"{item.Type}  {item.FullName}  {item.Size}");
+}
+
+client.UploadFile("localfile.txt", "/uploads/localfile.txt");
+client.Disconnect();
+client.Dispose();
+```
+
+---
+
+## Properties
+
+These properties are inherited from `IBaseFtpClient` and implemented in `BaseFtpClient`.
+
+<ResponseField name="Host" type="string">
+  The hostname or IP address of the FTP server to connect to. An `ftp://` prefix is automatically stripped.
+</ResponseField>
+
+<ResponseField name="Port" type="int">
+  The port to connect to. When set to `0` (the default), port `990` is used for Implicit FTPS and port `21` for everything else.
+</ResponseField>
+
+<ResponseField name="Credentials" type="NetworkCredential">
+  The username and password used for authentication. Defaults to anonymous login.
+</ResponseField>
+
+<ResponseField name="Config" type="FtpConfig">
+  All behavioural settings for this client instance. See [FtpConfig](/api/ftp-config) for full details.
+</ResponseField>
+
+<ResponseField name="Logger" type="IFtpLogger">
+  An `Microsoft.Extensions.Logging`-compatible logger. Set this to forward all FluentFTP log output to your application's logging infrastructure.
+</ResponseField>
+
+<ResponseField name="LegacyLogger" type="Action&lt;FtpTraceLevel, string&gt;">
+  Callback-based logging for applications that cannot use `IFtpLogger`. Receives a trace level and a message string on every log event.
+</ResponseField>
+
+<ResponseField name="ServerHandler" type="FtpBaseServer">
+  The active server-specific handler. Automatically detected on connection. You can assign a custom `FtpBaseServer` subclass here to override server behaviour.
+</ResponseField>
+
+<ResponseField name="Encoding" type="System.Text.Encoding">
+  Text encoding used when communicating with the server. Defaults to ASCII; automatically switches to UTF-8 when the server advertises UTF-8 support. Manually assigning a value disables automatic detection.
+</ResponseField>
+
+<ResponseField name="IsConnected" type="bool">
+  `true` when the underlying socket is open. Note: this returns `true` even if authentication failed — use `IsAuthenticated` for a stricter check.
+</ResponseField>
+
+<ResponseField name="IsAuthenticated" type="bool">
+  `true` when the connection is open **and** the server accepted the supplied credentials.
+</ResponseField>
+
+<ResponseField name="IsEncrypted" type="bool">
+  `true` when the control connection is currently secured with TLS/SSL.
+</ResponseField>
+
+<ResponseField name="IsDisposed" type="bool">
+  `true` after `Dispose()` has been called on this instance.
+</ResponseField>
+
+<ResponseField name="ServerType" type="FtpServer">
+  The detected FTP server software (e.g. `FtpServer.FileZilla`). Available after connecting.
+</ResponseField>
+
+<ResponseField name="ServerOS" type="FtpOperatingSystem">
+  The operating system of the remote server (e.g. `FtpOperatingSystem.Windows`). Available after connecting.
+</ResponseField>
+
+<ResponseField name="SystemType" type="string">
+  Raw SYST response string from the server, typically begins with `"WINDOWS"` or `"UNIX"`.
+</ResponseField>
+
+<ResponseField name="Capabilities" type="List&lt;FtpCapability&gt;">
+  List of capabilities advertised by the server via the FEAT command. Populated on connection.
+</ResponseField>
+
+<ResponseField name="HashAlgorithms" type="FtpHashAlgorithm">
+  Flags enum of hash algorithms the server supports for the HASH command.
+</ResponseField>
+
+<ResponseField name="LastReply" type="FtpReply">
+  The most recent reply received from the server.
+</ResponseField>
+
+<ResponseField name="LastReplies" type="List&lt;FtpReply&gt;">
+  A sliding buffer of the last several replies received from the server.
+</ResponseField>
+
+<ResponseField name="SslProtocol" type="SslProtocols">
+  The TLS protocol version negotiated during the handshake. `SslProtocols.None` before connection.
+</ResponseField>
+
+<ResponseField name="SslCipherSuite" type="string">
+  The cipher suite negotiated during the TLS handshake. Empty string before connection.
+</ResponseField>
+
+<ResponseField name="RecursiveList" type="bool">
+  `true` if the server supports recursive `LIST -R`. Setting this to `true` manually overrides auto-detection.
+</ResponseField>
+
+<ResponseField name="InternetProtocol" type="FtpIpVersion?">
+  The IP version (IPv4 / IPv6) currently in use. `null` or `FtpIpVersion.Unknown` before connection.
+</ResponseField>
+
+<ResponseField name="SocketLocalEndPoint" type="IPEndPoint">
+  The local endpoint of the FTP control-connection socket.
+</ResponseField>
+
+<ResponseField name="SocketRemoteEndPoint" type="IPEndPoint">
+  The remote endpoint of the FTP control-connection socket.
+</ResponseField>
+
+<ResponseField name="Status" type="FtpClientState">
+  Internal state flags used for caching and performance. For advanced use only.
+</ResponseField>
+
+---
+
+## Events
+
+<ResponseField name="ValidateCertificate" type="event FtpSslValidation">
+  Raised during TLS negotiation so you can inspect and accept or reject the server certificate. Not raised when `Config.ValidateAnyCertificate` is `true`.
+</ResponseField>
+
+<ResponseField name="ConfigureAuthentication" type="event FtpSslAuthentication">
+  Raised before the TLS handshake begins (.NET 5+ / netstandard2.1+). Use this to customise `SslClientAuthenticationOptions`, for example to allow legacy RSA-only cipher suites.
+</ResponseField>
+
+---
+
+## Connection methods
+
+<ResponseField name="Connect()" type="void">
+  Opens the control connection and authenticates with the server using the current `Host`, `Port`, and `Credentials`.
+</ResponseField>
+
+<ResponseField name="Connect(FtpProfile profile)" type="void">
+  Connects using all settings stored in an `FtpProfile` returned by `AutoDetect`.
+</ResponseField>
+
+<ResponseField name="Connect(bool reConnect)" type="void">
+  Connects or reconnects. When `reConnect` is `true` the existing connection is torn down first.
+</ResponseField>
+
+<ResponseField name="AutoConnect()" type="FtpProfile">
+  Runs `AutoDetect`, connects using the first working profile, and returns that profile. Returns `null` if no working combination is found.
+</ResponseField>
+
+<ResponseField name="AutoDetect(bool firstOnly, bool cloneConnection)" type="List&lt;FtpProfile&gt;">
+  Probes the server to discover working combinations of encryption, data-connection type, and encoding. When `firstOnly` is `true` the search stops after the first success.
+
+  <ParamField name="firstOnly" type="bool">
+    Stop after finding the first working profile.
+  </ParamField>
+  <ParamField name="cloneConnection" type="bool">
+    Use a cloned connection for probing so the current connection is not disturbed.
+  </ParamField>
+</ResponseField>
+
+<ResponseField name="AutoDetect(FtpAutoDetectConfig config)" type="List&lt;FtpProfile&gt;">
+  Advanced overload that accepts an `FtpAutoDetectConfig` object for full control over the auto-detect process.
+</ResponseField>
+
+<ResponseField name="Disconnect()" type="void">
+  Gracefully closes the control connection by sending a QUIT command (unless `Config.DisconnectWithQuit` is `false`).
+</ResponseField>
+
+<ResponseField name="HasFeature(FtpCapability cap)" type="bool">
+  Returns `true` if the server advertised the given capability during the FEAT exchange.
+
+  <ParamField name="cap" type="FtpCapability">
+    The capability to check for.
+  </ParamField>
+</ResponseField>
+
+<ResponseField name="Execute(string command)" type="FtpReply">
+  Sends a raw FTP command string and returns the server reply.
+
+  <ParamField name="command" type="string">
+    The raw FTP command, e.g. `"NOOP"`.
+  </ParamField>
+</ResponseField>
+
+<ResponseField name="Execute(string command, int linesExpected)" type="FtpReply">
+  Sends a raw FTP command and reads exactly `linesExpected` lines from the response.
+</ResponseField>
+
+<ResponseField name="ExecuteDownloadText(string command)" type="List&lt;string&gt;">
+  Sends a command and reads all response lines into a list, useful for commands that return multi-line data.
+</ResponseField>
+
+<ResponseField name="GetReply()" type="FtpReply">
+  Reads the next server reply from the control connection without sending a command first.
+</ResponseField>
+
+<ResponseField name="DisableUTF8()" type="void">
+  Sends the `OPTS UTF8 OFF` command to revert the server to non-UTF-8 mode.
+</ResponseField>
+
+---
+
+## File management
+
+<ResponseField name="DeleteFile(string path)" type="void">
+  Deletes a single file at the given remote path.
+
+  <ParamField name="path" type="string">Absolute remote path to the file.</ParamField>
+</ResponseField>
+
+<ResponseField name="DeleteDirectory(string path)" type="void">
+  Deletes the remote directory and all of its contents recursively.
+
+  <ParamField name="path" type="string">Absolute remote path to the directory.</ParamField>
+</ResponseField>
+
+<ResponseField name="DeleteDirectory(string path, FtpListOption options)" type="void">
+  Deletes the remote directory using custom listing options when enumerating its contents.
+</ResponseField>
+
+<ResponseField name="EmptyDirectory(string path)" type="void">
+  Removes all files and subdirectories inside the given path but leaves the directory itself.
+
+  <ParamField name="path" type="string">Absolute remote path to the directory.</ParamField>
+</ResponseField>
+
+<ResponseField name="EmptyDirectory(string path, FtpListOption options)" type="void">
+  Empties a directory using custom listing options.
+</ResponseField>
+
+<ResponseField name="FileExists(string path)" type="bool">
+  Returns `true` if the remote file exists.
+
+  <ParamField name="path" type="string">Absolute remote file path.</ParamField>
+</ResponseField>
+
+<ResponseField name="DirectoryExists(string path)" type="bool">
+  Returns `true` if the remote directory exists.
+
+  <ParamField name="path" type="string">Absolute remote directory path.</ParamField>
+</ResponseField>
+
+<ResponseField name="CreateDirectory(string path)" type="bool">
+  Creates the directory. Returns `true` if the directory was created, `false` if it already existed.
+
+  <ParamField name="path" type="string">Absolute remote path.</ParamField>
+</ResponseField>
+
+<ResponseField name="CreateDirectory(string path, bool force)" type="bool">
+  Creates the directory. When `force` is `true`, any missing parent directories are created automatically.
+</ResponseField>
+
+<ResponseField name="Rename(string path, string dest)" type="void">
+  Renames or moves a remote file or directory.
+
+  <ParamField name="path" type="string">Current remote path.</ParamField>
+  <ParamField name="dest" type="string">New remote path.</ParamField>
+</ResponseField>
+
+<ResponseField name="MoveFile(string path, string dest, FtpRemoteExists existsMode)" type="bool">
+  Moves a remote file from `path` to `dest`. Returns `true` on success. `existsMode` controls behaviour when the destination already exists.
+
+  <ParamField name="path" type="string">Source remote file path.</ParamField>
+  <ParamField name="dest" type="string">Destination remote file path.</ParamField>
+  <ParamField name="existsMode" type="FtpRemoteExists">Defaults to `Overwrite`.</ParamField>
+</ResponseField>
+
+<ResponseField name="MoveDirectory(string path, string dest, FtpRemoteExists existsMode)" type="bool">
+  Moves a remote directory. Returns `true` on success.
+</ResponseField>
+
+---
+
+## Permissions
+
+<ResponseField name="SetFilePermissions(string path, int permissions)" type="void">
+  Sets UNIX permissions using a numeric octal-style integer (e.g. `755`).
+
+  <ParamField name="path" type="string">Remote file path.</ParamField>
+  <ParamField name="permissions" type="int">Numeric permission value.</ParamField>
+</ResponseField>
+
+<ResponseField name="SetFilePermissions(string path, FtpPermission owner, FtpPermission group, FtpPermission other)" type="void">
+  Sets permissions using `FtpPermission` flags for owner, group, and others separately.
+</ResponseField>
+
+<ResponseField name="Chmod(string path, int permissions)" type="void">
+  Alias for `SetFilePermissions(path, permissions)`.
+</ResponseField>
+
+<ResponseField name="Chmod(string path, FtpPermission owner, FtpPermission group, FtpPermission other)" type="void">
+  Alias for the three-argument `SetFilePermissions` overload.
+</ResponseField>
+
+<ResponseField name="GetFilePermissions(string path)" type="FtpListItem">
+  Returns an `FtpListItem` whose permission fields are populated for the given path.
+
+  <ParamField name="path" type="string">Remote file path.</ParamField>
+</ResponseField>
+
+<ResponseField name="GetChmod(string path)" type="int">
+  Returns the numeric CHMOD value for the given remote path.
+
+  <ParamField name="path" type="string">Remote file path.</ParamField>
+</ResponseField>
+
+---
+
+## Directory navigation
+
+<ResponseField name="SetWorkingDirectory(string path)" type="void">
+  Changes the current working directory on the server (CWD command).
+
+  <ParamField name="path" type="string">Absolute or relative remote path.</ParamField>
+</ResponseField>
+
+<ResponseField name="GetWorkingDirectory()" type="string">
+  Returns the current working directory path (PWD command).
+</ResponseField>
+
+<ResponseField name="GetListing()" type="FtpListItem[]">
+  Lists the contents of the current working directory.
+</ResponseField>
+
+<ResponseField name="GetListing(string path)" type="FtpListItem[]">
+  Lists the contents of the given remote directory.
+
+  <ParamField name="path" type="string">Absolute remote directory path.</ParamField>
+</ResponseField>
+
+<ResponseField name="GetListing(string path, FtpListOption options)" type="FtpListItem[]">
+  Lists the given directory with additional options, such as recursive listing or fetching sizes via a secondary SIZE command.
+
+  <ParamField name="path" type="string">Absolute remote directory path.</ParamField>
+  <ParamField name="options" type="FtpListOption">Bitfield of listing options. See [FtpListOption](/api/enums#ftplistoption).</ParamField>
+</ResponseField>
+
+<ResponseField name="GetNameListing()" type="string[]">
+  Returns just the file/directory names (NLST) in the current directory.
+</ResponseField>
+
+<ResponseField name="GetNameListing(string path)" type="string[]">
+  Returns just the file/directory names (NLST) for the given path.
+</ResponseField>
+
+<ResponseField name="GetObjectInfo(string path, bool dateModified)" type="FtpListItem">
+  Returns metadata for a single remote file or directory. When `dateModified` is `true`, an extra MDTM command is issued to populate the modified date.
+
+  <ParamField name="path" type="string">Absolute remote path.</ParamField>
+  <ParamField name="dateModified" type="bool">Fetch the modified date with a separate MDTM command.</ParamField>
+</ResponseField>
+
+---
+
+## File info
+
+<ResponseField name="GetFileSize(string path, long defaultValue)" type="long">
+  Returns the size of a remote file in bytes. Returns `defaultValue` (default `-1`) if the size cannot be determined.
+
+  <ParamField name="path" type="string">Absolute remote file path.</ParamField>
+  <ParamField name="defaultValue" type="long">Value returned when the size is unavailable. Defaults to `-1`.</ParamField>
+</ResponseField>
+
+<ResponseField name="GetModifiedTime(string path)" type="DateTime">
+  Returns the last-modified timestamp of a remote file.
+
+  <ParamField name="path" type="string">Absolute remote file path.</ParamField>
+</ResponseField>
+
+<ResponseField name="SetModifiedTime(string path, DateTime date)" type="void">
+  Sets the last-modified timestamp of a remote file using the MFMT command.
+
+  <ParamField name="path" type="string">Absolute remote file path.</ParamField>
+  <ParamField name="date" type="DateTime">The new last-modified date/time.</ParamField>
+</ResponseField>
+
+---
+
+## File transfers
+
+### Upload
+
+<ResponseField name="UploadFile(string localPath, string remotePath, FtpRemoteExists existsMode, bool createRemoteDir, FtpVerify verifyOptions, Action&lt;FtpProgress&gt; progress)" type="FtpStatus">
+  Uploads a local file to a remote path.
+
+  <ParamField name="localPath" type="string">Absolute local file path.</ParamField>
+  <ParamField name="remotePath" type="string">Absolute remote file path.</ParamField>
+  <ParamField name="existsMode" type="FtpRemoteExists">Behaviour when the remote file already exists. Defaults to `Overwrite`.</ParamField>
+  <ParamField name="createRemoteDir" type="bool">Create the remote directory if it does not exist.</ParamField>
+  <ParamField name="verifyOptions" type="FtpVerify">Post-transfer checksum verification flags.</ParamField>
+  <ParamField name="progress" type="Action&lt;FtpProgress&gt;">Optional progress callback.</ParamField>
+</ResponseField>
+
+<ResponseField name="UploadFiles(IEnumerable&lt;string&gt; localPaths, string remoteDir, ...)" type="List&lt;FtpResult&gt;">
+  Uploads multiple local files (given as a list of paths) to a remote directory.
+</ResponseField>
+
+<ResponseField name="UploadFiles(IEnumerable&lt;FileInfo&gt; localFiles, string remoteDir, ...)" type="List&lt;FtpResult&gt;">
+  Uploads multiple `FileInfo` objects to a remote directory.
+</ResponseField>
+
+<ResponseField name="UploadStream(Stream fileStream, string remotePath, FtpRemoteExists existsMode, bool createRemoteDir, Action&lt;FtpProgress&gt; progress)" type="FtpStatus">
+  Uploads the contents of a `Stream` to a remote path.
+
+  <ParamField name="fileStream" type="Stream">The source stream to upload.</ParamField>
+  <ParamField name="remotePath" type="string">Absolute remote file path.</ParamField>
+</ResponseField>
+
+<ResponseField name="UploadBytes(byte[] fileData, string remotePath, FtpRemoteExists existsMode, bool createRemoteDir, Action&lt;FtpProgress&gt; progress)" type="FtpStatus">
+  Uploads a byte array to a remote file.
+
+  <ParamField name="fileData" type="byte[]">The raw file bytes to upload.</ParamField>
+  <ParamField name="remotePath" type="string">Absolute remote file path.</ParamField>
+</ResponseField>
+
+<ResponseField name="UploadDirectory(string localFolder, string remoteFolder, FtpFolderSyncMode mode, FtpRemoteExists existsMode, FtpVerify verifyOptions, List&lt;FtpRule&gt; rules, Action&lt;FtpProgress&gt; progress)" type="List&lt;FtpResult&gt;">
+  Uploads an entire local directory tree to the server.
+
+  <ParamField name="localFolder" type="string">Absolute local directory path.</ParamField>
+  <ParamField name="remoteFolder" type="string">Absolute remote directory path.</ParamField>
+  <ParamField name="mode" type="FtpFolderSyncMode">`Update` (safe) or `Mirror` (deletes extra remote files).</ParamField>
+  <ParamField name="rules" type="List&lt;FtpRule&gt;">Optional list of rules to filter which files are transferred.</ParamField>
+</ResponseField>
+
+### Download
+
+<ResponseField name="DownloadFile(string localPath, string remotePath, FtpLocalExists existsMode, FtpVerify verifyOptions, Action&lt;FtpProgress&gt; progress)" type="FtpStatus">
+  Downloads a remote file to a local path.
+
+  <ParamField name="localPath" type="string">Absolute local file path.</ParamField>
+  <ParamField name="remotePath" type="string">Absolute remote file path.</ParamField>
+  <ParamField name="existsMode" type="FtpLocalExists">Behaviour when the local file already exists.</ParamField>
+</ResponseField>
+
+<ResponseField name="DownloadFiles(string localDir, IEnumerable&lt;string&gt; remotePaths, ...)" type="List&lt;FtpResult&gt;">
+  Downloads multiple remote files to a local directory.
+</ResponseField>
+
+<ResponseField name="DownloadStream(Stream outStream, string remotePath, long restartPosition, Action&lt;FtpProgress&gt; progress, long stopPosition)" type="bool">
+  Downloads a remote file into an existing stream. Supports partial download via `restartPosition`.
+
+  <ParamField name="outStream" type="Stream">The destination stream.</ParamField>
+  <ParamField name="remotePath" type="string">Absolute remote file path.</ParamField>
+  <ParamField name="restartPosition" type="long">Byte offset to start from. `0` for a full download.</ParamField>
+</ResponseField>
+
+<ResponseField name="DownloadBytes(out byte[] outBytes, string remotePath, long restartPosition, Action&lt;FtpProgress&gt; progress, long stopPosition)" type="bool">
+  Downloads a remote file into a byte array. Returns `true` on success.
+
+  <ParamField name="outBytes" type="byte[]">Output byte array that receives the file data.</ParamField>
+  <ParamField name="remotePath" type="string">Absolute remote file path.</ParamField>
+</ResponseField>
+
+<ResponseField name="DownloadUriBytes(out byte[] outBytes, string uri, Action&lt;FtpProgress&gt; progress)" type="bool">
+  Downloads a file identified by an FTP URI string into a byte array.
+</ResponseField>
+
+<ResponseField name="DownloadDirectory(string localFolder, string remoteFolder, FtpFolderSyncMode mode, FtpLocalExists existsMode, FtpVerify verifyOptions, List&lt;FtpRule&gt; rules, Action&lt;FtpProgress&gt; progress)" type="List&lt;FtpResult&gt;">
+  Downloads an entire remote directory tree to the local filesystem.
+
+  <ParamField name="localFolder" type="string">Absolute local directory path.</ParamField>
+  <ParamField name="remoteFolder" type="string">Absolute remote directory path.</ParamField>
+  <ParamField name="mode" type="FtpFolderSyncMode">`Update` or `Mirror`.</ParamField>
+</ResponseField>
+
+---
+
+## Low-level stream access
+
+<Warning>
+  Streams returned by these methods must be closed before issuing any further FTP commands. Always wrap them in a `using` block.
+</Warning>
+
+<ResponseField name="OpenRead(string path, FtpDataType type, long restart, bool checkIfFileExists)" type="Stream">
+  Opens a remote file for reading and returns a raw `Stream`.
+
+  <ParamField name="path" type="string">Absolute remote file path.</ParamField>
+  <ParamField name="type" type="FtpDataType">Transfer mode — `Binary` (default) or `ASCII`.</ParamField>
+  <ParamField name="restart" type="long">Byte offset to start reading from. `0` for beginning.</ParamField>
+</ResponseField>
+
+<ResponseField name="OpenWrite(string path, FtpDataType type, bool checkIfFileExists)" type="Stream">
+  Opens a remote file for writing (overwrite) and returns a raw `Stream`.
+</ResponseField>
+
+<ResponseField name="OpenAppend(string path, FtpDataType type, bool checkIfFileExists)" type="Stream">
+  Opens a remote file for appending and returns a raw `Stream`.
+</ResponseField>
+
+---
+
+## Hashing and comparison
+
+<ResponseField name="GetChecksum(string path, FtpHashAlgorithm algorithm)" type="FtpHash">
+  Retrieves the server-side checksum of a remote file.
+
+  <ParamField name="path" type="string">Absolute remote file path.</ParamField>
+  <ParamField name="algorithm" type="FtpHashAlgorithm">Hash algorithm to request. `NONE` lets the server choose.</ParamField>
+</ResponseField>
+
+<ResponseField name="CompareFile(string localPath, string remotePath, FtpCompareOption options)" type="FtpCompareResult">
+  Compares a local file against its remote counterpart by size, date, and/or checksum.
+
+  <ParamField name="localPath" type="string">Absolute local file path.</ParamField>
+  <ParamField name="remotePath" type="string">Absolute remote file path.</ParamField>
+  <ParamField name="options" type="FtpCompareOption">Comparison criteria. Defaults to `Auto` (size + checksum).</ParamField>
+</ResponseField>

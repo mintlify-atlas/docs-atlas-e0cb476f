@@ -1,0 +1,218 @@
+---
+title: "Automate FTP transfers from PowerShell with FluentFTP"
+description: "A ready-made PowerShell module ships with FluentFTP. Load it to list, upload, download, rename, and delete files over FTP without writing C#."
+---
+
+FluentFTP ships a PowerShell module — `FluentFTP.ps1` — alongside the compiled `FluentFTP.dll`. The module wraps common FTP operations in PowerShell-idiomatic functions so you can automate file transfers without writing .NET code. Every function loads the assembly on first use, connects to the server, performs its operation, and then disconnects — keeping scripts self-contained.
+
+## Loading the module
+
+Place `FluentFTP.ps1` and `FluentFTP.dll` in the same directory, then dot-source the script:
+
+```powershell
+. "$PSScriptRoot\FluentFTP.ps1"
+```
+
+Or import it as a module if you have renamed the file with a `.psm1` extension:
+
+```powershell
+Import-Module "C:\tools\FluentFTP\FluentFTP.ps1"
+```
+
+<Note>
+  The module uses `$PSScriptRoot` to locate `FluentFTP.dll`, so both files must be in the same folder.
+</Note>
+
+---
+
+## Available functions
+
+The module exposes five functions.
+
+### Show-FtpFile
+
+List files in a remote directory, optionally filtering by a wildcard pattern.
+
+```powershell
+Show-FtpFile `
+    -Site ftp.example.com `
+    -User bob `
+    -Password s3cur3 `
+    -FtpDirectory pub `
+    -FtpFileName "report_*.csv"
+```
+
+| Parameter | Required | Description |
+|---|---|---|
+| `-Site` | Yes | FTP server hostname or IP. |
+| `-User` | Yes | FTP username. |
+| `-Password` | Yes | FTP password. |
+| `-FtpDirectory` | No | Remote directory to navigate to before listing. Defaults to the login directory. |
+| `-FtpFileName` | Yes | Filename or wildcard pattern (e.g. `*.log`, `data_*`). |
+
+---
+
+### Send-FtpFile
+
+Upload one or more local files to a remote directory. Supports wildcards.
+
+```powershell
+Send-FtpFile `
+    -Site ftp.example.com `
+    -User bob `
+    -Password s3cur3 `
+    -FtpDirectory pub `
+    -FtpFileName "C:\exports\report_*.csv" `
+    -Binary
+```
+
+| Parameter | Required | Description |
+|---|---|---|
+| `-Site` | Yes | FTP server hostname or IP. |
+| `-User` | Yes | FTP username. |
+| `-Password` | Yes | FTP password. |
+| `-FtpDirectory` | No | Remote directory to upload into. |
+| `-FtpFileName` | Yes | Local file path or wildcard (e.g. `C:\data\*.csv`). |
+| `-Binary` | No | Switch. Use Binary transfer mode. Omit for ASCII mode. |
+
+---
+
+### Get-FtpFile
+
+Download files from a remote directory to the current local directory. Supports wildcards.
+
+```powershell
+Get-FtpFile `
+    -Site ftp.example.com `
+    -User bob `
+    -Password s3cur3 `
+    -FtpDirectory pub `
+    -FtpFileName "report_*.csv" `
+    -Binary
+```
+
+| Parameter | Required | Description |
+|---|---|---|
+| `-Site` | Yes | FTP server hostname or IP. |
+| `-User` | Yes | FTP username. |
+| `-Password` | Yes | FTP password. |
+| `-FtpDirectory` | No | Remote directory to list and download from. |
+| `-FtpFileName` | Yes | Filename or wildcard to match on the server. |
+| `-Binary` | No | Switch. Use Binary transfer mode. Omit for ASCII mode. |
+
+---
+
+### Rename-FtpFile
+
+Rename a file on the remote server.
+
+```powershell
+Rename-FtpFile `
+    -Site ftp.example.com `
+    -User bob `
+    -Password s3cur3 `
+    -FtpDirectory pub `
+    -OldName "Readme.txt" `
+    -NewName "Readme.done"
+```
+
+| Parameter | Required | Description |
+|---|---|---|
+| `-Site` | Yes | FTP server hostname or IP. |
+| `-User` | Yes | FTP username. |
+| `-Password` | Yes | FTP password. |
+| `-FtpDirectory` | No | Remote directory containing the file. |
+| `-OldName` | Yes | Current file name. |
+| `-NewName` | Yes | New file name. |
+
+---
+
+### Remove-FtpFile
+
+Delete files from a remote directory. Supports wildcards.
+
+```powershell
+Remove-FtpFile `
+    -Site ftp.example.com `
+    -User bob `
+    -Password s3cur3 `
+    -FtpDirectory pub `
+    -FtpFileName "report_2024_*.csv"
+```
+
+| Parameter | Required | Description |
+|---|---|---|
+| `-Site` | Yes | FTP server hostname or IP. |
+| `-User` | Yes | FTP username. |
+| `-Password` | Yes | FTP password. |
+| `-FtpDirectory` | No | Remote directory to delete from. |
+| `-FtpFileName` | Yes | Filename or wildcard to match files for deletion. |
+
+---
+
+## A complete workflow example
+
+<Steps>
+  <Step title="Load the module">
+    ```powershell
+    . "C:\tools\FluentFTP\FluentFTP.ps1"
+
+    $site = "ftp.example.com"
+    $user = "bob"
+    $pass = "s3cur3"
+    ```
+  </Step>
+  <Step title="Upload a batch of files">
+    ```powershell
+    Send-FtpFile -Site $site -User $user -Password $pass `
+        -FtpDirectory "incoming" `
+        -FtpFileName "C:\reports\*.csv" `
+        -Binary
+    ```
+  </Step>
+  <Step title="Verify the upload">
+    ```powershell
+    Show-FtpFile -Site $site -User $user -Password $pass `
+        -FtpDirectory "incoming" `
+        -FtpFileName "*.csv"
+    ```
+  </Step>
+  <Step title="Clean up old files">
+    ```powershell
+    Remove-FtpFile -Site $site -User $user -Password $pass `
+        -FtpDirectory "incoming" `
+        -FtpFileName "archive_*.csv"
+    ```
+  </Step>
+</Steps>
+
+---
+
+## Extending with custom commands
+
+The module functions are thin wrappers around `FluentFTP.FtpClient`. You can call the full API directly in any PowerShell script after loading the assembly:
+
+```powershell
+Add-Type -Path "$PSScriptRoot\FluentFTP.dll"
+
+$client = New-Object FluentFTP.FtpClient("ftp.example.com")
+$client.Credentials = New-Object System.Net.NetworkCredential("bob", "s3cur3")
+$client.Config.EncryptionMode = [FluentFTP.FtpEncryptionMode]::Explicit
+$client.Config.ValidateAnyCertificate = $true
+$client.AutoConnect()
+
+try {
+    # Use the full FluentFTP API
+    $items = $client.GetListing("/pub")
+    foreach ($item in $items) {
+        Write-Output "$($item.Type) $($item.FullName)"
+    }
+}
+finally {
+    $client.Disconnect()
+}
+```
+
+<Tip>
+  Set `$client.Config.ValidateAnyCertificate = $true` when working with self-signed certificates in scripting environments where certificate validation is not practical.
+</Tip>

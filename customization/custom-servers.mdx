@@ -1,0 +1,193 @@
+---
+title: "Support custom FTP servers with FtpBaseServer"
+description: "Extend FluentFTP with a custom server handler to support non-standard directory listings, special commands, or unusual server behavior."
+---
+
+FluentFTP automatically detects the FTP server type during connection by inspecting the server's welcome banner and `SYST` response, then loads the appropriate built-in handler. When you connect to a server whose behavior is not covered by any built-in handler — for example, a proprietary appliance with a non-standard `LIST` format or vendor-specific `SITE` commands — you can write a custom `FtpBaseServer` subclass and register it on the client before connecting.
+
+## How automatic detection works
+
+When `Connect()` runs, FluentFTP iterates through all registered server handlers and calls `DetectByWelcome()` on each one with the server's welcome message. If none match, it tries `DetectBySyst()` as a fallback. The first handler that returns `true` wins. If no handler matches, the client continues with generic behavior.
+
+You can bypass detection entirely by assigning your handler directly:
+
+```csharp
+var client = new FtpClient("ftp.myserver.example.com");
+client.ServerHandler = new MyCustomServer();
+await client.ConnectAsync();
+```
+
+---
+
+## FtpBaseServer virtual methods
+
+Subclass `FtpBaseServer` and override only the methods that differ on your server. All methods have sensible defaults that fall back to standard behavior.
+
+| Method | Returns | Description |
+|---|---|---|
+| `ToEnum()` | `FtpServer` | Return the matching `FtpServer` enum value, or `FtpServer.Unknown` for custom implementations. |
+| `DetectByWelcome(string message)` | `bool` | Return `true` when the server's welcome banner identifies it as your server type. |
+| `DetectBySyst(string message)` | `bool` | Return `true` when the `SYST` response identifies your server. Fallback for servers without a unique banner. |
+| `RecursiveList()` | `bool` | Return `true` if your server supports `LIST -R`. |
+| `DefaultCapabilities()` | `string[]` | Return hardcoded capabilities for servers that do not respond to `FEAT`. |
+| `GetParser()` | `FtpParser` | Return the listing parser (`Unix`, `Windows`, `VMS`, etc.) appropriate for your server. |
+| `DeleteDirectory(...)` / `DeleteDirectoryAsync(...)` | `bool` | Execute a server-specific delete-directory command. Return `true` if handled. |
+| `CreateDirectory(...)` / `CreateDirectoryAsync(...)` | `bool` | Execute a server-specific create-directory command. Return `true` if handled. |
+| `AfterConnected(...)` / `AfterConnectedAsync(...)` | `void` | Run post-connection commands (e.g. set a mode or send a greeting). |
+| `IsCustomFileSize()` | `bool` | Return `true` to enable the custom file-size methods below. |
+| `GetFileSize(...)` / `GetFileSizeAsync(...)` | `long` | Return file size using a server-specific command. |
+| `IsRoot(...)` | `bool` | Return `true` when the given path is the root directory on your server. |
+| `IsAbsolutePath(string path)` | `bool` | Return `true` when the given path is absolute according to your server's convention. |
+| `IsCustomGetAbsolutePath()` | `bool` | Return `true` to enable the custom absolute-path methods below. |
+| `GetAbsolutePath(...)` / `GetAbsolutePathAsync(...)` | `string` | Return a corrected absolute path for your server. |
+| `IsCustomGetAbsoluteDir()` | `bool` | Return `true` to enable the custom absolute-directory methods. |
+| `GetAbsoluteDir(...)` / `GetAbsoluteDirAsync(...)` | `string` | Return a corrected absolute directory path. |
+| `IsCustomGetAbsoluteFilePath()` | `bool` | Return `true` to enable the custom file-path concatenation methods. |
+| `GetAbsoluteFilePath(...)` / `GetAbsoluteFilePathAsync(...)` | `string` | Return the concatenated path and filename for your server. |
+| `IsCustomCalculateFullFtpPath()` | `bool` | Return `true` to enable custom full-path calculation during listing analysis. |
+| `CalculateFullFtpPath(...)` | `bool?` | Return the fully-qualified path of a listing entry, or `null` to defer to default logic. |
+| `IsCustomFileExists()` | `bool` | Return `true` to enable the custom file-existence methods. |
+| `FileExists(...)` / `FileExistsAsync(...)` | `bool?` | Check file existence using a server-specific command. Return `null` to defer. |
+| `DontUseSizeEvenIfCapable(string path)` | `bool` | Return `true` to skip the `SIZE` command for the given path even when the server advertises it. |
+| `DontUseMdtmEvenIfCapable(string path)` | `bool` | Return `true` to skip the `MDTM` command for the given path even when the server advertises it. |
+| `SkipParserErrorReport()` | `bool` | Return `true` to suppress listing-parser error logs for this server. |
+| `AlwaysReadToEnd(string remotePath)` | `bool` | Return `true` to always drain the full data stream on download for this path. |
+
+---
+
+## Minimal custom server example
+
+The following example detects a hypothetical "AcmeFTP" server and uses a Windows-style listing parser:
+
+```csharp
+using FluentFTP;
+using FluentFTP.Servers;
+
+public class AcmeFtpServer : FtpBaseServer {
+
+    public override FtpServer ToEnum() {
+        return FtpServer.Unknown;
+    }
+
+    public override bool DetectByWelcome(string message) {
+        return message.Contains("AcmeFTP");
+    }
+
+    public override FtpParser GetParser() {
+        return FtpParser.Windows;
+    }
+
+    public override bool RecursiveList() {
+        return false;
+    }
+}
+```
+
+Register the handler before connecting:
+
+```csharp
+var client = new FtpClient("ftp.acme.example.com");
+client.ServerHandler = new AcmeFtpServer();
+await client.ConnectAsync();
+```
+
+---
+
+## Example with custom directory commands
+
+This example shows how to use a vendor-specific `SITE RMDIR` command, modeled on the built-in ProFTPD handler:
+
+```csharp
+using System.Threading;
+using System.Threading.Tasks;
+using FluentFTP;
+using FluentFTP.Servers;
+
+public class MyVendorServer : FtpBaseServer {
+
+    public override bool DetectByWelcome(string message) {
+        return message.Contains("MyVendorFTP");
+    }
+
+    public override bool DeleteDirectory(
+        FtpClient client, string path, string ftppath,
+        bool deleteContents, FtpListOption options) {
+
+        if (deleteContents && client.HasFeature(FtpCapability.SITE_RMDIR)) {
+            if (client.Execute("SITE RMDIR " + ftppath).Success) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public override async Task<bool> DeleteDirectoryAsync(
+        AsyncFtpClient client, string path, string ftppath,
+        bool deleteContents, FtpListOption options,
+        CancellationToken token) {
+
+        if (deleteContents && client.HasFeature(FtpCapability.SITE_RMDIR)) {
+            if ((await client.Execute("SITE RMDIR " + ftppath, token)).Success) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+```
+
+---
+
+## Built-in server handlers
+
+FluentFTP ships with handlers for 27 server types. These are all loaded automatically; you do not need to register them manually.
+
+<CardGroup cols={3}>
+  <Card title="Apache FTP Server" />
+  <Card title="BFTPd" />
+  <Card title="Cerberus" />
+  <Card title="CrushFTP" />
+  <Card title="FileZilla Server" />
+  <Card title="FRITZ!Box" />
+  <Card title="Ftp2S3 Gateway" />
+  <Card title="glFTPd" />
+  <Card title="GlobalSCAPE EFT" />
+  <Card title="Homegate FTP" />
+  <Card title="IBM OS/400" />
+  <Card title="IBM z/OS" />
+  <Card title="IDAL FTP" />
+  <Card title="NonStop Tandem" />
+  <Card title="OpenVMS" />
+  <Card title="ProFTPD" />
+  <Card title="Pure-FTPd" />
+  <Card title="pyftpdlib" />
+  <Card title="Rumpus" />
+  <Card title="Serv-U" />
+  <Card title="Solaris FTP" />
+  <Card title="Titan FTP" />
+  <Card title="vsftpd" />
+  <Card title="Windows CE" />
+  <Card title="Windows IIS" />
+  <Card title="WS_FTP Server" />
+  <Card title="WU-FTPd" />
+  <Card title="XLight FTP" />
+</CardGroup>
+
+---
+
+## When to write a custom handler
+
+<AccordionGroup>
+  <Accordion title="Non-standard directory listing format">
+    If your server returns a `LIST` response that none of the built-in parsers (`Unix`, `Windows`, `VMS`, `IBM`, `NonStop`) can parse, override `GetParser()` to return `FtpParser.Custom` and set `client.Config.ListingCustomParser` to a delegate that handles your format.
+  </Accordion>
+  <Accordion title="Vendor-specific SITE commands">
+    Some servers expose accelerated operations via `SITE` extensions (e.g. `SITE RMDIR`, `SITE MKDIR`, `SITE CHMOD`). Override the relevant `DeleteDirectory` / `CreateDirectory` methods to call these commands and return `true` when they succeed.
+  </Accordion>
+  <Accordion title="Unusual path conventions">
+    Servers that use non-POSIX path separators or require trailing slashes on certain commands can be handled by overriding `GetAbsolutePath`, `GetAbsoluteDir`, and related methods.
+  </Accordion>
+  <Accordion title="Missing or inaccurate FEAT response">
+    When a server does not support `FEAT` or its response is incomplete, override `DefaultCapabilities()` to return the correct capability strings that the client should assume.
+  </Accordion>
+</AccordionGroup>

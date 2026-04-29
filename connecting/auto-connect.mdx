@@ -1,0 +1,136 @@
+---
+title: "Auto-detect FTP connection settings with FluentFTP"
+description: "Use AutoConnect and AutoDetect to automatically discover working FTP connection settings without manually trying encryption modes and protocols."
+---
+
+When you don't know exactly which encryption mode, SSL protocol, or data connection type an FTP server requires, `AutoConnect()` can save significant trial-and-error effort. It probes every viable combination of settings — plain FTP, explicit FTPS, implicit FTPS — and connects using the first profile that succeeds. `AutoDetect()` works similarly but returns the list of working profiles without leaving the connection open, letting you inspect or store them for later use.
+
+## AutoConnect
+
+Call `AutoConnect()` on a client that already has `Host` and `Credentials` set. The method returns the `FtpProfile` it used if it succeeded, or `null` if no combination worked.
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var conn = new FtpClient("ftp.example.com", "user", "pass")) {
+        FtpProfile profile = conn.AutoConnect();
+
+        if (profile != null) {
+            // client is now connected and ready to use
+            Console.WriteLine("Connected using: " + profile.Encryption);
+        }
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var conn = new AsyncFtpClient("ftp.example.com", "user", "pass")) {
+        FtpProfile profile = await conn.AutoConnect(token);
+
+        if (profile != null) {
+            Console.WriteLine("Connected using: " + profile.Encryption);
+        }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+  `AutoConnect()` will throw exceptions for permanent failures such as an unreachable host or invalid credentials. It will not silently swallow those errors — only transient failures like a refused connection attempt for a specific profile are skipped.
+</Note>
+
+## AutoDetect
+
+`AutoDetect()` tries every combination of settings and returns a `List<FtpProfile>` of all profiles that worked. The client is **not** connected after `AutoDetect()` returns — it closes each probe connection before moving to the next.
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var conn = new FtpClient("ftp.example.com", "user", "pass")) {
+        var profiles = conn.AutoDetect(new FtpAutoDetectConfig {
+            FirstOnly = false,  // collect all working profiles
+        });
+
+        foreach (var p in profiles) {
+            Console.WriteLine(p.Encryption + " / " + p.Protocols + " / " + p.DataConnection);
+        }
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var conn = new AsyncFtpClient("ftp.example.com", "user", "pass")) {
+        var profiles = await conn.AutoDetect(new FtpAutoDetectConfig {
+            FirstOnly = false,
+        }, token);
+
+        foreach (var p in profiles) {
+            Console.WriteLine(p.Encryption + " / " + p.Protocols);
+        }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## FtpAutoDetectConfig options
+
+Pass an `FtpAutoDetectConfig` object to control detection behaviour.
+
+| Property | Default | Description |
+|---|---|---|
+| `FirstOnly` | `true` | Stop after finding the first working profile. Set to `false` to collect all. |
+| `CloneConnection` | `true` | Use a cloned `FtpClient` for each probe so the source client is not modified. |
+| `IncludeImplicit` | `true` | Also probe implicit FTPS (port 990). Disable to speed up detection if the server doesn't use implicit mode. |
+| `AbortOnTimeout` | `true` | Treat connection timeouts as fatal errors rather than skipping to the next profile. |
+| `RequireEncryption` | `false` | Only probe FTPS profiles; skip plain unencrypted FTP entirely. |
+| `ProtocolPriority` | `[Tls12]` on .NET 7+; `[Tls11\|Tls12]` on earlier targets | Ordered list of `SslProtocols` to attempt. |
+
+## Reusing a saved profile
+
+Once you have a working `FtpProfile`, save it and load it on future connections instead of running auto-detection every time.
+
+```csharp
+// First run: detect and save
+using (var conn = new FtpClient("ftp.example.com", "user", "pass")) {
+    FtpProfile profile = conn.AutoConnect();
+
+    // Generate ready-to-paste C# code for this profile
+    string code = profile.ToCode();
+    Console.WriteLine(code);
+}
+```
+
+On subsequent runs, construct the client with the saved settings using `LoadProfile()`:
+
+```csharp
+using (var conn = new FtpClient()) {
+    conn.LoadProfile(new FtpProfile {
+        Host = "ftp.example.com",
+        Credentials = new NetworkCredential("user", "pass"),
+        Encryption = FtpEncryptionMode.Explicit,
+        Protocols = SslProtocols.Tls12,
+        DataConnection = FtpDataConnectionType.PASV,
+        Encoding = System.Text.Encoding.UTF8,
+    });
+
+    // accept certificates that pass validation
+    conn.ValidateCertificate += (control, e) => { e.Accept = true; };
+
+    conn.Connect();
+}
+```
+
+<Tip>
+  Call `profile.ToCode()` after a successful `AutoDetect()` to generate the exact C# snippet needed to hard-code those settings. Commit this to your application so production deployments connect immediately without probing.
+</Tip>
+
+## When to use AutoConnect vs Connect
+
+| Scenario | Recommendation |
+|---|---|
+| You know the server's encryption mode and port | Use `Connect()` directly — it's faster and has no overhead. |
+| First-time setup or unfamiliar server | Use `AutoConnect()` to discover settings, then save the profile. |
+| Build tooling or diagnostics | Use `AutoDetect()` to enumerate all supported configurations. |
+| Production application | Hard-code the known-good profile from `ToCode()` and call `Connect()`. |

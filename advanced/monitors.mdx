@@ -1,0 +1,147 @@
+---
+title: "Monitor FTP server folders for file change events"
+description: "Use FtpMonitor, AsyncFtpMonitor, or BlockingAsyncFtpMonitor to poll remote FTP folders and react to file additions, changes, and deletions via events."
+---
+
+FluentFTP includes a set of folder monitoring classes that periodically poll one or more remote directories and fire an event whenever files are added, changed, or deleted. Rather than keeping a persistent data connection open, the monitor re-lists the directory on each poll interval and compares the result against the previous snapshot. This makes it compatible with any FTP server, regardless of whether the server supports server-push notifications.
+
+## Available monitor classes
+
+| Class | Client type | Notes |
+|---|---|---|
+| `FtpMonitor` | `FtpClient` (sync) | Uses a `System.Threading.Timer` internally |
+| `AsyncFtpMonitor` | `AsyncFtpClient` | Timer-based; fires `async void` poll callbacks |
+| `BlockingAsyncFtpMonitor` | `AsyncFtpClient` | Preferred async variant; runs a `while` loop driven by `Task.Delay` and supports `CancellationToken` |
+
+<Tip>
+For new async code, prefer `BlockingAsyncFtpMonitor`. It integrates cleanly with `CancellationToken` and avoids the `async void` pattern used by `AsyncFtpMonitor`.
+</Tip>
+
+## BlockingAsyncFtpMonitor (recommended)
+
+`BlockingAsyncFtpMonitor` takes ownership of the `AsyncFtpClient` you pass in. Do not use that client for any other purpose while the monitor is running.
+
+```csharp
+using FluentFTP;
+using FluentFTP.Monitors;
+
+var conn = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest");
+
+await using var monitor = new BlockingAsyncFtpMonitor(
+    conn,
+    new List<string> { "/uploads/incoming" }
+);
+
+monitor.PollInterval = TimeSpan.FromMinutes(5);
+monitor.WaitForUpload = true; // wait for file size to stabilise before reporting
+
+monitor.ChangeDetected = async (e) => {
+    foreach (var file in e.Added) {
+        Console.WriteLine($"New file: {file}");
+        await e.AsyncFtpClient.DownloadFile(
+            Path.Combine(@"C:\local", Path.GetFileName(file)),
+            file,
+            token: e.CancellationToken
+        );
+    }
+};
+
+await conn.Connect();
+await monitor.Start(cancellationToken); // blocks until token is cancelled
+```
+
+### Stopping the monitor
+
+Pass a `CancellationToken` to `Start`. Cancel the token to stop the monitor loop cleanly:
+
+```csharp
+using var cts = new CancellationTokenSource();
+
+Console.CancelKeyPress += (_, e) => {
+    e.Cancel = true;
+    cts.Cancel();
+};
+
+await monitor.Start(cts.Token);
+```
+
+## FtpMonitor (synchronous)
+
+`FtpMonitor` uses the synchronous `FtpClient` and exposes `Start` / `Stop` methods rather than a blocking loop. It fires the `ChangeDetected` event from a timer thread.
+
+```csharp
+using var client = new FtpClient("127.0.0.1", "ftptest", "ftptest");
+
+using var monitor = new FtpMonitor(
+    client,
+    new List<string> { "/uploads/incoming" }
+);
+
+monitor.PollInterval = TimeSpan.FromMinutes(10);
+monitor.WaitForUpload = true;
+
+monitor.ChangeDetected += (sender, e) => {
+    foreach (var file in e.Added) {
+        Console.WriteLine($"Added: {file}");
+    }
+    foreach (var file in e.Changed) {
+        Console.WriteLine($"Changed: {file}");
+    }
+    foreach (var file in e.Deleted) {
+        Console.WriteLine($"Deleted: {file}");
+    }
+};
+
+monitor.Start(); // connects and begins polling
+
+Console.ReadLine();
+monitor.Stop();  // disconnects and stops polling
+```
+
+## ChangeDetected event args
+
+The `FtpMonitorEventArgs` passed to every handler contains three file lists and references back to the FTP client:
+
+| Property | Type | Description |
+|---|---|---|
+| `Added` | `List<string>` | Full paths of files that did not exist at the previous poll |
+| `Changed` | `List<string>` | Full paths of files whose size has changed since the last poll |
+| `Deleted` | `List<string>` | Full paths of files that existed before but are now gone |
+| `AsyncFtpClient` | `AsyncFtpClient` | Active client when using an async monitor |
+| `FtpClient` | `FtpClient` | Active client when using the sync monitor |
+| `CancellationToken` | `CancellationToken` | Cancellation token from `BlockingAsyncFtpMonitor.Start` |
+
+## Configuration
+
+All monitor classes inherit from `BaseFtpMonitor`, which exposes the following properties:
+
+| Property | Default | Description |
+|---|---|---|
+| `PollInterval` | `TimeSpan.FromMinutes(10)` | How often the monitor re-lists the folders |
+| `WaitForUpload` | `true` | Hold back a file from `Added` until its size is stable across two consecutive polls |
+| `Recursive` | `false` | Whether to list subfolders recursively |
+| `FolderPaths` | _(set in constructor)_ | The list of remote folders to monitor |
+
+### WaitForUpload behaviour
+
+When `WaitForUpload` is `true`, a file first seen during a poll is placed in an internal "unstable" set. It is only moved to `Added` once the same file appears again in the next poll with an identical size. This prevents triggering download logic while a file is still being written to the server.
+
+## Monitoring multiple folders
+
+Pass multiple paths to the constructor. The monitor polls each folder on every interval and merges the results into a single `ChangeDetected` event.
+
+```csharp
+var monitor = new BlockingAsyncFtpMonitor(conn, new List<string> {
+    "/uploads/incoming",
+    "/uploads/priority",
+    "/drops/external"
+});
+```
+
+## Performance considerations
+
+<Warning>
+Each poll issues a `LIST` or `STAT` command per monitored folder, which creates a brief load on the server. Keep the number of monitored folders low and set `PollInterval` to the longest interval your use case can tolerate. Avoid very short intervals (under 30 seconds) on shared hosting servers.
+</Warning>
+
+The monitor uses file size as its change signal. It does not track file modification timestamps. A file that is replaced with another file of identical size will not appear in `Changed`. If you need modification-time tracking, increase the listing options used by a subclass or compare timestamps in your `ChangeDetected` handler using a second `GetObjectInfo` call.

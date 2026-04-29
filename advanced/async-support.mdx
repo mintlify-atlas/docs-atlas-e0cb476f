@@ -1,0 +1,143 @@
+---
+title: "Use async/await with AsyncFtpClient in FluentFTP"
+description: "Use AsyncFtpClient for fully async FTP operations with Task-returning methods, CancellationToken support, and IAsyncEnumerable listing."
+---
+
+FluentFTP ships two separate client classes: `FtpClient` for synchronous code and `AsyncFtpClient` for async code. They are not the same class with overloaded methods — each is a distinct implementation. `AsyncFtpClient` exposes every operation as a `Task`-returning method, making it a natural fit for `async`/`await` workflows in ASP.NET Core, console apps targeting .NET 5+, or anywhere you want non-blocking I/O.
+
+## AsyncFtpClient vs FtpClient
+
+`AsyncFtpClient` mirrors the full API surface of `FtpClient`. Every method that exists on the sync client has an async counterpart. You construct and configure `AsyncFtpClient` exactly the same way, the only difference is that you `await` each call.
+
+```csharp
+// Sync
+using var ftp = new FtpClient("ftp.example.com", "user", "pass");
+ftp.Connect();
+
+// Async
+await using var ftp = new AsyncFtpClient("ftp.example.com", "user", "pass");
+await ftp.Connect();
+```
+
+<Note>
+`AsyncFtpClient` implements `IAsyncDisposable` on .NET Standard 2.1+ and .NET 5+, so you can use `await using` to ensure the connection is cleanly closed.
+</Note>
+
+## Common async operations
+
+The examples below show the async equivalents of the most frequently used operations.
+
+<CodeGroup>
+
+```csharp AutoConnect
+await using var ftp = new AsyncFtpClient("ftp.example.com", "user", "pass");
+
+// Auto-detects the best connection profile and connects
+FtpProfile profile = await ftp.AutoConnect();
+```
+
+```csharp GetListing
+await using var ftp = new AsyncFtpClient("ftp.example.com", "user", "pass");
+await ftp.Connect();
+
+FtpListItem[] items = await ftp.GetListing("/files");
+foreach (var item in items) {
+    Console.WriteLine(item.FullName);
+}
+```
+
+```csharp UploadFile
+await using var ftp = new AsyncFtpClient("ftp.example.com", "user", "pass");
+await ftp.Connect();
+
+FtpStatus result = await ftp.UploadFile(
+    @"C:\local\report.pdf",
+    "/remote/report.pdf"
+);
+```
+
+```csharp DownloadFile
+await using var ftp = new AsyncFtpClient("ftp.example.com", "user", "pass");
+await ftp.Connect();
+
+FtpStatus result = await ftp.DownloadFile(
+    @"C:\local\report.pdf",
+    "/remote/report.pdf"
+);
+```
+
+</CodeGroup>
+
+## CancellationToken support
+
+Every method on `AsyncFtpClient` accepts an optional `CancellationToken` as its last parameter. Pass a token to allow callers to cancel long-running transfers or listing operations without leaving the connection in an undefined state.
+
+```csharp
+using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+await using var ftp = new AsyncFtpClient("ftp.example.com", "user", "pass");
+await ftp.Connect(cts.Token);
+
+FtpListItem[] items = await ftp.GetListing("/files", cts.Token);
+
+FtpStatus result = await ftp.UploadFile(
+    @"C:\local\data.zip",
+    "/remote/data.zip",
+    token: cts.Token
+);
+```
+
+<Tip>
+Cancelling a token mid-transfer causes the data connection to close. The server-side file may be partially written. Use `FtpRemoteExists.Resume` on a retry to pick up where the transfer left off.
+</Tip>
+
+## IAsyncEnumerable listing
+
+On .NET 5 and later, `AsyncFtpClient` exposes `GetListingEnumerable`, which returns an `IAsyncEnumerable<FtpListItem>`. This lets you begin processing directory entries as they arrive from the server instead of waiting for the full listing to buffer in memory.
+
+```csharp
+await using var ftp = new AsyncFtpClient("ftp.example.com", "user", "pass");
+await ftp.Connect();
+
+await foreach (var item in ftp.GetListingEnumerable("/files"))
+{
+    Console.WriteLine(item.FullName);
+}
+```
+
+You can also pass cancellation tokens for both the underlying FTP command and the enumeration itself:
+
+```csharp
+await foreach (var item in ftp.GetListingEnumerable(
+    "/files",
+    token: commandToken,
+    enumToken: enumerationToken))
+{
+    Console.WriteLine(item.FullName);
+}
+```
+
+<Note>
+`GetListingEnumerable` is only available when targeting .NET 5 or later (`NET5_0_OR_GREATER`). It is not available on .NET Standard builds.
+</Note>
+
+## ReadTimeout and long transfers
+
+`AsyncFtpClient` inherits the `Config.ReadTimeout` setting from the base client. For FXP and other long-running transfers the library automatically increases the read timeout to 30 minutes for the duration of the data connection. Once the transfer completes, the timeout reverts to the configured value. You do not need to adjust this manually for normal file transfers.
+
+## When to use async vs sync
+
+<CardGroup cols={2}>
+  <Card title="Use AsyncFtpClient" icon="bolt">
+    - ASP.NET Core request handlers
+    - Background services with `IHostedService`
+    - Console apps on .NET 5+ that already use async/await throughout
+    - Any code where you cannot afford to block a thread during I/O
+  </Card>
+  <Card title="Use FtpClient" icon="wrench">
+    - Legacy .NET Framework applications
+    - Synchronous console tools where simplicity matters
+    - Code paths that are already synchronous and cannot be refactored
+    - Unit tests that do not run in an async context
+  </Card>
+</CardGroup>

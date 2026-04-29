@@ -1,0 +1,187 @@
+---
+title: "FtpRule — file and folder filtering for transfers"
+description: "FtpRule is the abstract base class for filtering logic in FluentFTP directory transfers. Use built-in rules or extend it to create custom filters."
+---
+
+FluentFTP's rule system lets you control exactly which files and folders are included or excluded during `UploadDirectory` and `DownloadDirectory` operations. Rules are passed as a `List<FtpRule>` parameter — a file must pass **all** rules to be transferred.
+
+## Base class
+
+```csharp
+namespace FluentFTP.Rules {
+    public class FtpRule {
+        // Returns true if the item passes this rule
+        public virtual bool IsAllowed(FtpListItem result);
+
+        // Returns true if the item passes ALL rules in the list
+        public static bool IsAllAllowed(List<FtpRule> rules, FtpListItem result);
+    }
+}
+```
+
+## Built-in rule types
+
+### FtpFileNameRule
+
+Include or exclude files by exact name.
+
+```csharp
+// Only allow these specific files
+var rules = new List<FtpRule> {
+    new FtpFileNameRule(whitelist: true, new List<string> { "readme.txt", "config.json" })
+};
+
+// Exclude these specific files
+var rules = new List<FtpRule> {
+    new FtpFileNameRule(whitelist: false, new List<string> { ".DS_Store", "Thumbs.db" })
+};
+```
+
+<ParamField path="whitelist" type="bool" required>
+  If `true`, only files with matching names are allowed. If `false`, matching files are excluded.
+</ParamField>
+<ParamField path="names" type="IList<string>" required>
+  The file names to match against.
+</ParamField>
+
+### FtpFileExtensionRule
+
+Include or exclude files by extension.
+
+```csharp
+// Only upload image files
+var rules = new List<FtpRule> {
+    new FtpFileExtensionRule(whitelist: true, new List<string> { "jpg", "png", "gif", "webp" })
+};
+
+// Exclude log and temp files
+var rules = new List<FtpRule> {
+    new FtpFileExtensionRule(whitelist: false, new List<string> { "log", "tmp", "bak" })
+};
+```
+
+<ParamField path="whitelist" type="bool" required>
+  If `true`, only files with matching extensions are allowed. If `false`, matching extensions are excluded.
+</ParamField>
+<ParamField path="exts" type="IList<string>" required>
+  Extensions to match, without the leading dot (e.g. `"jpg"` not `".jpg"`).
+</ParamField>
+
+### FtpFileNameRegexRule
+
+Filter files by a regular expression applied to the file name.
+
+```csharp
+// Only files matching a pattern
+var rules = new List<FtpRule> {
+    new FtpFileNameRegexRule(whitelist: true, new List<string> { @"^report_\d{8}\.csv$" })
+};
+```
+
+<ParamField path="whitelist" type="bool" required>
+  If `true`, only files matching any regex are allowed. If `false`, matching files are excluded.
+</ParamField>
+<ParamField path="regexes" type="IList<string>" required>
+  Regular expression patterns to test against the file name.
+</ParamField>
+
+### FtpFolderNameRule
+
+Include or exclude entire folders by name.
+
+```csharp
+// Exclude development/temp folders
+var rules = new List<FtpRule> {
+    new FtpFolderNameRule(whitelist: false, new List<string> { "node_modules", ".git", "bin", "obj" })
+};
+```
+
+<ParamField path="whitelist" type="bool" required>
+  If `true`, only matching folders are traversed. If `false`, matching folders are skipped.
+</ParamField>
+<ParamField path="names" type="IList<string>" required>
+  Folder names to match.
+</ParamField>
+
+### FtpFolderRegexRule
+
+Filter folders by a regular expression on the folder name. Note: the class name is `FtpFolderRegexRule` (in `FtpFolderNameRegexRule.cs`).
+
+```csharp
+var rules = new List<FtpRule> {
+    new FtpFolderRegexRule(whitelist: false, new List<string> { @"^\." })
+};
+```
+
+### FtpSizeRule
+
+Filter files by size using comparison operators.
+
+```csharp
+// Only files smaller than 10 MB
+var rules = new List<FtpRule> {
+    new FtpSizeRule(FtpOperator.LessThan, 10 * 1024 * 1024)
+};
+
+// Only files between 1 KB and 5 MB
+var rules = new List<FtpRule> {
+    new FtpSizeRule(FtpOperator.BetweenRange, 1024, 5 * 1024 * 1024)
+};
+```
+
+<ParamField path="ruleOperator" type="FtpOperator" required>
+  The comparison operator: `Equals`, `NotEquals`, `LessThan`, `LessThanOrEquals`, `GreaterThan`, `GreaterThanOrEquals`, `BetweenRange`, `OutsideRange`.
+</ParamField>
+<ParamField path="x" type="long" required>
+  The primary size value in bytes.
+</ParamField>
+<ParamField path="y" type="long">
+  The secondary size value in bytes, required only for `BetweenRange` and `OutsideRange`.
+</ParamField>
+
+## Using rules with directory transfers
+
+Pass a `List<FtpRule>` to `UploadDirectory` or `DownloadDirectory`:
+
+```csharp
+var rules = new List<FtpRule> {
+    new FtpFolderNameRule(false, new List<string> { "node_modules", ".git" }),
+    new FtpFileExtensionRule(false, new List<string> { "log", "tmp" }),
+    new FtpSizeRule(FtpOperator.LessThan, 100 * 1024 * 1024) // under 100 MB
+};
+
+client.UploadDirectory(@"C:\myapp", "/public_html", FtpFolderSyncMode.Mirror,
+    existsMode: FtpRemoteExists.Overwrite,
+    verifyOptions: FtpVerify.None,
+    rules: rules);
+```
+
+## Custom rules
+
+Extend `FtpRule` and override `IsAllowed` to create your own filtering logic:
+
+```csharp
+public class FtpModifiedAfterRule : FtpRule {
+    private readonly DateTime _cutoff;
+
+    public FtpModifiedAfterRule(DateTime cutoff) {
+        _cutoff = cutoff;
+    }
+
+    public override bool IsAllowed(FtpListItem item) {
+        if (item.Type == FtpObjectType.File) {
+            return item.Modified > _cutoff;
+        }
+        return true; // always allow directories
+    }
+}
+
+// Only upload files modified in the last 7 days
+var rules = new List<FtpRule> {
+    new FtpModifiedAfterRule(DateTime.UtcNow.AddDays(-7))
+};
+```
+
+<Tip>
+  Rules that apply to directories (returning `false`) skip the entire subtree — no files inside will be transferred. Always return `true` for directories unless you explicitly want to skip that branch.
+</Tip>

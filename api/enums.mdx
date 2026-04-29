@@ -1,0 +1,294 @@
+---
+title: "FluentFTP enums — encryption, transfer, and more"
+description: "Reference for all FluentFTP enumerations: FtpEncryptionMode, FtpDataConnectionType, FtpRemoteExists, FtpVerify, FtpHashAlgorithm, FtpPermission, and more."
+---
+
+FluentFTP exposes a rich set of enumerations that control every aspect of connection, transfer, and file-management behaviour. This page documents all of them with their members and typical usage. Many are flags enumerations (`[Flags]`) and can be combined with the bitwise OR operator.
+
+---
+
+<AccordionGroup>
+
+<Accordion title="FtpEncryptionMode">
+
+Controls which FTPS encryption strategy is used when connecting to the server.
+
+| Value | Description |
+|---|---|
+| `None` | Plain-text FTP with no encryption. |
+| `Implicit` | Encryption is required from the very start of the connection (port 990). The server must support this mode. |
+| `Explicit` | Connection starts in plain text; FluentFTP sends `AUTH TLS` immediately after the server greeting to upgrade to TLS. Uses port 21. |
+| `Auto` | Try `Explicit` FTPS first; fall back to plain-text FTP if the server does not support it. |
+
+```csharp
+client.Config.EncryptionMode = FtpEncryptionMode.Explicit;
+```
+
+</Accordion>
+
+<Accordion title="FtpDataConnectionType">
+
+Determines how data connections are established for file transfers. The data connection is separate from the control connection and carries the actual file bytes.
+
+| Value | Description |
+|---|---|
+| `AutoPassive` | **Default.** Tries EPSV first; falls back to PASV. Recommended for most scenarios. |
+| `AutoActive` | Tries EPRT first; falls back to PORT. Requires firewall exceptions on the client. |
+| `PASV` | Standard passive mode. The server supplies a host/port for the client to connect to. IPv4 only. |
+| `EPSV` | Extended passive mode. Like PASV but uses the same IP as the control connection. Supports IPv4 and IPv6. |
+| `PASVEX` / `PassiveExtended` | Like PASV but ignores the server-supplied IP and connects to the control-connection IP instead. Useful behind NAT. IPv4 only. |
+| `PASVUSE` / `PassiveAllowUnroutable` | Like PASV but uses the server-supplied IP even if it is unroutable. For use within private networks. |
+| `PORT` | Active mode. The client listens and the server connects back. Not recommended; requires open firewall ports. IPv4 only (IPv6 falls back to EPRT). |
+| `EPRT` | Extended active mode. Like PORT but supports IPv4 and IPv6. |
+
+```csharp
+client.Config.DataConnectionType = FtpDataConnectionType.EPSV;
+```
+
+</Accordion>
+
+<Accordion title="FtpHashAlgorithm">
+
+A `[Flags]` enumeration of hash algorithms for computing checksums with `GetChecksum()`. The server must support the requested algorithm.
+
+| Value | Numeric | Description |
+|---|---|---|
+| `NONE` | 0 | No specific algorithm requested; let the server choose. Also used to indicate no support. |
+| `SHA1` | 1 | SHA-1 hash. |
+| `SHA256` | 2 | SHA-256 hash. |
+| `SHA512` | 4 | SHA-512 hash. |
+| `MD5` | 8 | MD5 hash. |
+| `CRC` | 16 | CRC-32 hash. |
+
+```csharp
+var hash = client.GetChecksum("/file.zip", FtpHashAlgorithm.SHA256);
+if (hash.IsValid && hash.Verify("/local/file.zip"))
+    Console.WriteLine("Integrity verified.");
+```
+
+</Accordion>
+
+<Accordion title="FtpRemoteExists">
+
+Controls what happens when an upload target already exists on the server.
+
+| Value | Description |
+|---|---|
+| `NoCheck` | Do not check whether the file exists. Fastest option. Only safe if you are certain the file is absent. |
+| `Skip` | Skip the file if it already exists without any further checks. |
+| `Overwrite` | Delete the remote file if it exists, then upload a fresh copy. Most reliable overwrite method. |
+| `OverwriteInPlace` | Overwrite by writing directly over the existing file. Preserves file permissions on the server. |
+| `Resume` | Append only the missing bytes if the remote file is shorter than the local file. |
+| `ResumeNoCheck` | Append without first checking whether the file exists. |
+| `AddToEnd` | Append the entire local file to the end of the remote file regardless of existing content. |
+| `AddToEndNoCheck` | Append the entire file without checking whether the remote file exists. |
+
+```csharp
+client.UploadFile("data.bin", "/remote/data.bin",
+    existsMode: FtpRemoteExists.Resume);
+```
+
+</Accordion>
+
+<Accordion title="FtpLocalExists">
+
+Controls what happens when a download target already exists on the local filesystem.
+
+| Value | Description |
+|---|---|
+| `Overwrite` | Overwrite the local file if it exists. |
+| `Resume` | Append only the missing bytes if the local file is smaller than the remote file. Creates the file if it does not exist. |
+| `Skip` | Skip the download if the local file already exists, without any further checks. |
+
+```csharp
+client.DownloadFile(@"C:\data.bin", "/remote/data.bin",
+    existsMode: FtpLocalExists.Resume);
+```
+
+</Accordion>
+
+<Accordion title="FtpVerify">
+
+A `[Flags]` enumeration that specifies post-transfer verification options. These flags control what happens when a checksum comparison fails.
+
+| Value | Numeric | Description |
+|---|---|---|
+| `None` | 0 | No verification. The transfer result is not checked. |
+| `Retry` | 1 | Retry the transfer up to `Config.RetryAttempts` times on checksum mismatch. |
+| `Delete` | 2 | Delete the failed file after a mismatch (or after exhausting retries when combined with `Retry`). |
+| `Throw` | 4 | Throw an exception on mismatch (after exhausting retries and/or deleting when combined with other flags). |
+| `OnlyVerify` | 16 | Verify only; return `false` on mismatch but take no further action. |
+
+Flags can be combined:
+
+```csharp
+// Retry 3 times, then delete the file and throw if all retries fail
+client.UploadFile("archive.zip", "/uploads/archive.zip",
+    verifyOptions: FtpVerify.Retry | FtpVerify.Delete | FtpVerify.Throw);
+```
+
+</Accordion>
+
+<Accordion title="FtpFolderSyncMode">
+
+Controls the synchronisation strategy used by `UploadDirectory` and `DownloadDirectory`.
+
+| Value | Description |
+|---|---|
+| `Update` | **Safe.** Copies only files that are missing or newer on the target. Does not delete anything. |
+| `Mirror` | **Destructive.** Copies missing files **and** deletes files on the target that do not exist on the source, creating an exact mirror. |
+
+```csharp
+// Safe update — only uploads new or changed files
+client.UploadDirectory("/local/site", "/remote/site",
+    mode: FtpFolderSyncMode.Update);
+
+// Mirror — target exactly matches source, extra files are deleted
+client.UploadDirectory("/local/site", "/remote/site",
+    mode: FtpFolderSyncMode.Mirror);
+```
+
+</Accordion>
+
+<Accordion title="FtpObjectType">
+
+Identifies the type of a file system entry in an `FtpListItem`.
+
+| Value | Description |
+|---|---|
+| `File` | A regular file. |
+| `Directory` | A directory (folder). |
+| `Link` | A symbolic link. Check `FtpListItem.LinkTarget` for the path it points to. |
+
+```csharp
+if (item.Type == FtpObjectType.File)
+    Console.WriteLine($"File size: {item.Size}");
+```
+
+</Accordion>
+
+<Accordion title="FtpPermission">
+
+A `[Flags]` enumeration of UNIX-style permission bits used on `FtpListItem` and in permission-setting methods.
+
+| Value | Numeric | Description |
+|---|---|---|
+| `None` | 0 | No access. |
+| `Execute` | 1 | Execute (or enter, for directories). |
+| `Write` | 2 | Write / modify. |
+| `Read` | 4 | Read. |
+
+```csharp
+// Set permissions to rwxr-xr-x (755)
+client.SetFilePermissions("/script.sh",
+    owner: FtpPermission.Read | FtpPermission.Write | FtpPermission.Execute,
+    group: FtpPermission.Read | FtpPermission.Execute,
+    other: FtpPermission.Read | FtpPermission.Execute);
+```
+
+</Accordion>
+
+<Accordion title="FtpStatus">
+
+The result of a single-file upload or download operation.
+
+| Value | Numeric | Description |
+|---|---|---|
+| `Failed` | 0 | The transfer failed with an error, or the source file did not exist. |
+| `Success` | 1 | The transfer completed successfully. |
+| `Skipped` | 2 | The file was skipped because it already existed on the target and the `existsMode` was `Skip`. |
+
+```csharp
+var status = client.UploadFile("data.txt", "/remote/data.txt");
+if (status == FtpStatus.Success)
+    Console.WriteLine("Uploaded successfully.");
+```
+
+</Accordion>
+
+<Accordion title="FtpError">
+
+A `[Flags]` enumeration that controls how multi-file operations (`UploadFiles`, `DownloadFiles`) handle individual file errors.
+
+| Value | Numeric | Description |
+|---|---|---|
+| `None` | 0 | Silently absorb errors and continue processing remaining files. |
+| `DeleteProcessed` | 1 | Delete all successfully transferred files if any file in the batch fails, simulating an all-or-nothing transaction. |
+| `Stop` | 2 | Stop processing remaining files as soon as any error occurs. Cannot be combined with `Throw`. |
+| `Throw` | 4 | Stop processing and throw an exception immediately on error. Cannot be combined with `Stop`. |
+
+```csharp
+// Stop on first error and roll back all completed uploads
+client.UploadFiles(localPaths, "/remote/",
+    errorHandling: FtpError.Stop | FtpError.DeleteProcessed);
+```
+
+</Accordion>
+
+<Accordion title="FtpCompareResult">
+
+The result of a `CompareFile()` call.
+
+| Value | Numeric | Description |
+|---|---|---|
+| `Equal` | 1 | The local and remote files are identical according to the chosen comparison criteria. |
+| `NotEqual` | 2 | The files differ. |
+| `FileNotExisting` | 3 | Either the local or the remote file does not exist. |
+| `ChecksumNotSupported` | 4 | Checksum comparison was requested but the server does not support any hash algorithm. |
+
+```csharp
+var result = client.CompareFile("/local/report.pdf", "/remote/report.pdf");
+if (result == FtpCompareResult.Equal)
+    Console.WriteLine("Files match.");
+```
+
+</Accordion>
+
+<Accordion title="FtpCompareOption">
+
+A `[Flags]` enumeration passed to `CompareFile()` that controls which criteria are used.
+
+| Value | Numeric | Description |
+|---|---|---|
+| `Auto` | 0 | Compare file size first, then checksum using the first supported algorithm. |
+| `Size` | 1 | Compare file sizes. Both must match exactly. |
+| `DateModified` | 2 | Compare last-modified timestamps. Both must match exactly. |
+| `Checksum` | 4 | Compare checksums using the first supported hash algorithm. |
+
+```csharp
+// Compare by both size and date
+var result = client.CompareFile("/local/data.csv", "/remote/data.csv",
+    options: FtpCompareOption.Size | FtpCompareOption.DateModified);
+```
+
+</Accordion>
+
+<Accordion title="FtpListOption">
+
+A `[Flags]` enumeration passed to `GetListing()` that fine-tunes how directory listings are retrieved.
+
+| Value | Numeric | Description |
+|---|---|---|
+| `Auto` | 0 | Use MLST/MLSD if supported, otherwise fall back to LIST. |
+| `Modify` | 1 | Fetch the modification date with a separate MDTM command when it could not be parsed from the listing. |
+| `Size` | 2 | Fetch the file size with a separate SIZE command when not available from the listing. |
+| `SizeModify` | 3 | Combines `Modify` and `Size`. |
+| `AllFiles` | 4 | Include hidden/dot files by passing `-a` to the LIST command. Not supported by all servers. |
+| `ForceList` | 8 | Force the use of the LIST command even if MLST is supported. |
+| `NameList` | 16 | Use the NLST command instead of LIST. Returns only file names, not metadata. |
+| `ForceNameList` | 24 | Force NLST even if LIST or MLST are available. |
+| `UseLS` | 72 | Use `LS` instead of `LIST`. Overrides `ForceNameList`; ignores `AllFiles`. |
+| `Recursive` | 128 | Add the `-r` flag to LIST to retrieve subdirectory contents in one command. Not supported by all servers. |
+| `NoPath` | 256 | Execute LIST with no path argument, using the current working directory implicitly. |
+| `IncludeSelfAndParent` | 512 | Include `.` and `..` entries in the returned list. |
+| `UseStat` | 1024 | Use the STAT command instead of LIST. |
+
+```csharp
+// Recursive listing, fetching sizes for all entries
+var items = client.GetListing("/data",
+    FtpListOption.Recursive | FtpListOption.Size);
+```
+
+</Accordion>
+
+</AccordionGroup>

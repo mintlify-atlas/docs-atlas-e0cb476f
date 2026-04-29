@@ -1,0 +1,159 @@
+---
+title: "Add logging and FTP tracing to FluentFTP clients"
+description: "Attach IFtpLogger, Microsoft.Extensions.Logging ILogger, or a legacy Action callback to capture FluentFTP's internal trace output."
+---
+
+FluentFTP emits structured trace messages for every FTP command sent, reply received, and high-level operation executed. You can capture these messages by attaching a logger to the client. Two logging systems are available: the modern `IFtpLogger` interface (preferred) and the legacy `LegacyLogger` action. Both can be active at the same time, and both work identically on `FtpClient` and `AsyncFtpClient`.
+
+## IFtpLogger interface
+
+`IFtpLogger` is FluentFTP's own logging interface. Assign an implementation to the `Logger` property on any client instance:
+
+```csharp
+public interface IFtpLogger {
+    void Log(FtpLogEntry entry);
+}
+```
+
+`FtpLogEntry` carries the `FtpTraceLevel` severity, the message string, and an optional `Exception`. The four severity levels map directly to `Microsoft.Extensions.Logging.LogLevel`:
+
+| FtpTraceLevel | Equivalent LogLevel |
+|---|---|
+| `Verbose` | `Debug` |
+| `Info` | `Information` |
+| `Warn` | `Warning` |
+| `Error` | `Error` |
+
+## FtpLogAdapter (recommended)
+
+The `FluentFTP.Logging` NuGet package provides `FtpLogAdapter`, which bridges `IFtpLogger` to a `Microsoft.Extensions.Logging.ILogger`. This lets you plug in any MELA-compatible logging framework — NLog, Serilog, Log4Net, and others — with a single line.
+
+```csharp
+using FluentFTP.Logging;
+
+// Any Microsoft.Extensions.Logging.ILogger goes here
+conn.Logger = new FtpLogAdapter(microsoftLogger);
+```
+
+### Serilog
+
+```csharp
+using Serilog;
+using Serilog.Extensions.Logging;
+using FluentFTP.Logging;
+
+using var conn = new FtpClient("localhost", "ftptest", "ftptest");
+
+var serilogLogger = new LoggerConfiguration()
+    .MinimumLevel.Debug()
+    .WriteTo.File("logs/FluentFTPLogs.txt", rollingInterval: RollingInterval.Day)
+    .CreateLogger();
+
+var microsoftLogger = new SerilogLoggerFactory(serilogLogger)
+    .CreateLogger("FTP");
+
+conn.Logger = new FtpLogAdapter(microsoftLogger);
+
+conn.Connect();
+```
+
+### NLog
+
+```csharp
+using NLog.Extensions.Logging;
+using FluentFTP.Logging;
+
+using var conn = new FtpClient("localhost", "ftptest", "ftptest");
+
+var nlogProvider = new NLogLoggerProvider();
+var microsoftLogger = nlogProvider.CreateLogger("FluentFTP.FtpClient");
+
+conn.Logger = new FtpLogAdapter(microsoftLogger);
+
+conn.Connect();
+```
+
+### Log4Net
+
+```csharp
+using log4net;
+using Microsoft.Extensions.Logging;
+using FluentFTP.Logging;
+
+using var conn = new FtpClient("localhost", "ftptest", "ftptest");
+
+// Log4NetLogger is a custom ILogger<T> wrapper around ILog
+var log4netLogger = new Log4NetLogger("FTP", "config.xml", skipDiagnosticLogs: true);
+
+conn.Logger = new FtpLogAdapter(log4netLogger);
+
+conn.Connect();
+```
+
+## LegacyLogger
+
+`LegacyLogger` is an `Action<FtpTraceLevel, string>` delegate. It is simpler to wire up and will never be removed from the API. Use it when you want to handle log output without adding extra dependencies.
+
+```csharp
+conn.LegacyLogger = (level, message) => {
+    Console.WriteLine($"[{level}] {message}");
+};
+```
+
+Both `Logger` and `LegacyLogger` can be set at the same time. FluentFTP calls both for every log entry.
+
+## Config.LogToConsole
+
+Set `Config.LogToConsole = true` to write all log output to `Console.WriteLine` without attaching any logger. This is the fastest way to see what FluentFTP is doing during development.
+
+```csharp
+conn.Config.LogToConsole = true;
+```
+
+<Note>
+In `DEBUG` builds FluentFTP also writes to `Debug.WriteLine` unconditionally, regardless of the `LogToConsole` setting or whether any logger is attached.
+</Note>
+
+## Masking sensitive data
+
+By default FluentFTP omits the host name, credentials, and similar sensitive values from log output. You can opt specific fields in:
+
+| Config property | Default | Effect when `true` |
+|---|---|---|
+| `Config.LogHost` | `false` | Include the FTP server host in log lines |
+| `Config.LogUserName` | `false` | Include the FTP username in log lines |
+| `Config.LogPassword` | `false` | Include the FTP password in log lines |
+
+```csharp
+conn.Config.LogHost = true;
+conn.Config.LogUserName = true;
+// Leave LogPassword = false in production
+```
+
+## Config.LogDurations
+
+`Config.LogDurations` controls whether elapsed time is appended to function-call log entries. It defaults to `true`.
+
+```csharp
+conn.Config.LogDurations = false; // suppress timing information
+```
+
+## Quick reference
+
+```csharp
+// Modern: IFtpLogger via FtpLogAdapter
+conn.Logger = new FtpLogAdapter(yourILogger);
+
+// Legacy: Action delegate
+conn.LegacyLogger = (level, msg) => Console.WriteLine($"[{level}] {msg}");
+
+// Console output without any logger
+conn.Config.LogToConsole = true;
+
+// Opt in to logging host / credentials
+conn.Config.LogHost = true;
+conn.Config.LogUserName = true;
+
+// Suppress duration tracking
+conn.Config.LogDurations = false;
+```

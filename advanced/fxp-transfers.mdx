@@ -1,0 +1,121 @@
+---
+title: "FXP server-to-server file transfers in FluentFTP"
+description: "Use FluentFTP's TransferFile and TransferDirectory to move files directly between two FTP servers over FXP without passing data through the client."
+---
+
+FXP (File eXchange Protocol) is an extension of FTP that lets two FTP servers transfer a file directly between each other. The client orchestrates the transfer by issuing commands to both servers, but no file data passes through the client machine. This makes FXP ideal for moving large files between servers on the same network without the bandwidth overhead of a round-trip through the client.
+
+<Warning>
+FXP is disabled on the vast majority of public FTP servers because it can be exploited for FTP bounce attacks. You are most likely to encounter it on private, controlled server pairs. Both the source and destination servers must explicitly support and enable FXP for a transfer to succeed.
+</Warning>
+
+## How FluentFTP implements FXP
+
+FluentFTP uses the standard PASV/PORT handshake to open a direct data channel between the two servers. Internally, `OpenPassiveFXPConnection` sends a `PASV` (or `CPSV` for glFTPd) command to the destination server to obtain a passive port, then sends a `PORT` command to the source server instructing it to connect to that port. The result is an `FtpFxpSession` that holds references to the source, target, and an optional progress-tracking connection.
+
+## Transferring a single file
+
+Connect both an `FtpClient` for the source server and an `FtpClient` for the destination server, then call `TransferFile` on the source client, passing the destination client as an argument.
+
+```csharp
+using var source = new FtpClient("source-server.example.com", "user", "pass");
+source.Connect();
+
+using var dest = new FtpClient("dest-server.example.com", "user", "pass");
+dest.Connect();
+
+// Transfer /data/archive.zip from source directly to dest
+FtpStatus result = source.TransferFile(
+    "/data/archive.zip",   // path on source server
+    dest,                  // connected destination client
+    "/backup/archive.zip"  // path on destination server
+);
+
+if (result == FtpStatus.Success) {
+    Console.WriteLine("FXP transfer completed.");
+}
+```
+
+### Parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `sourcePath` | `string` | Full or relative path of the file on the source server |
+| `remoteClient` | `FtpClient` | A connected `FtpClient` for the destination server |
+| `remotePath` | `string` | Full or relative path where the file will be created on the destination |
+| `createRemoteDir` | `bool` | Create the destination directory if it does not exist (default `false`) |
+| `existsMode` | `FtpRemoteExists` | What to do when the file already exists (default `Resume`) |
+| `verifyOptions` | `FtpVerify` | Verification strategy after transfer (default `None`) |
+| `progress` | `Action<FtpProgress>` | Optional progress callback |
+
+### Verifying the transfer
+
+Pass `FtpVerify.OnlyVerify` (or combine flags) to have FluentFTP compare the source and destination files after transfer. The library first looks for a checksum algorithm supported by both servers and falls back to file size if no common hashing algorithm is available.
+
+```csharp
+FtpStatus result = source.TransferFile(
+    "/data/archive.zip",
+    dest,
+    "/backup/archive.zip",
+    verifyOptions: FtpVerify.OnlyVerify | FtpVerify.Retry
+);
+```
+
+## Transferring a directory
+
+`TransferDirectory` transfers an entire folder tree between two servers using FXP. Only `FtpFolderSyncMode.Update` is currently implemented — it transfers missing files and preserves any extra files already on the destination.
+
+```csharp
+using var source = new FtpClient("source-server.example.com", "user", "pass");
+source.Connect();
+
+using var dest = new FtpClient("dest-server.example.com", "user", "pass");
+dest.Connect();
+
+List<FtpResult> results = source.TransferDirectory(
+    "/data/exports",            // source folder
+    dest,                       // destination client
+    "/backup/exports",          // destination folder
+    FtpFolderSyncMode.Update,
+    FtpRemoteExists.Skip,
+    FtpVerify.None
+);
+
+foreach (var r in results) {
+    Console.WriteLine($"{r.Name}: {(r.IsSuccess ? "OK" : "FAILED")}");
+}
+```
+
+You can pass a list of `FtpRule` objects to filter which files are transferred. See [rules and filtering](/advanced/rules-filtering) for details.
+
+## Async FXP transfers
+
+Both `TransferFile` and `TransferDirectory` have async equivalents on `AsyncFtpClient`.
+
+```csharp
+await using var source = new AsyncFtpClient("source-server.example.com", "user", "pass");
+await source.Connect();
+
+await using var dest = new AsyncFtpClient("dest-server.example.com", "user", "pass");
+await dest.Connect();
+
+FtpStatus result = await source.TransferFile(
+    "/data/archive.zip",
+    dest,
+    "/backup/archive.zip"
+);
+```
+
+## FtpFxpSession
+
+The `FtpFxpSession` object is used internally to track the active connections during an FXP transfer. It holds:
+
+- `SourceServer` — the source `FtpClient`
+- `TargetServer` — the destination `FtpClient`
+- `ProgressServer` — a cloned connection used to poll file size for progress reporting (only created when a progress callback is provided)
+
+The session is automatically disposed when the transfer completes or throws.
+
+<Note>
+Progress reporting during FXP works by polling the destination server's file size on a separate connection. The polling interval is controlled by `Config.FXPProgressInterval`. The data type used for the transfer is set via `Config.FXPDataType`.
+</Note>

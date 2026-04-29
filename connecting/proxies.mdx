@@ -1,0 +1,228 @@
+---
+title: "Route FTP connections through proxies in FluentFTP"
+description: "Route FTP connections through HTTP 1.1, SOCKS4, SOCKS4a, SOCKS5, UserAtHost, and BlueCoat proxies using FluentFTP's built-in proxy client classes."
+---
+
+FluentFTP includes dedicated proxy client classes that wrap the standard `FtpClient` and `AsyncFtpClient` types. Instead of opening a direct TCP connection to the FTP server, these clients first connect to the proxy and negotiate a tunnel, then proceed with a normal FTP session through that tunnel. Every proxy client accepts an `FtpProxyProfile` object that describes both the proxy server and the target FTP server.
+
+## FtpProxyProfile
+
+All proxy clients are configured with a single `FtpProxyProfile` object.
+
+```csharp
+var profile = new FtpProxyProfile() {
+    // proxy server
+    ProxyHost        = "http://myproxy.com/",
+    ProxyPort        = 1234,
+    ProxyCredentials = new NetworkCredential("proxyuser", "proxypass"),
+
+    // target FTP server
+    FtpHost          = "123.123.123.123",
+    FtpPort          = 21,
+    FtpCredentials   = new NetworkCredential("ftpuser", "ftppass"),
+};
+```
+
+## Supported proxy types
+
+<CardGroup cols={2}>
+  <Card title="HTTP 1.1" icon="globe">
+    `FtpClientHttp11Proxy` / `AsyncFtpClientHttp11Proxy`  
+    The most widely available proxy type. Uses the `CONNECT` method to tunnel TCP.
+  </Card>
+  <Card title="SOCKS5" icon="shield">
+    `FtpClientSocks5Proxy` / `AsyncFtpClientSocks5Proxy`  
+    Full-featured SOCKS proxy with username/password authentication. Preferred over SOCKS4 for new setups.
+  </Card>
+  <Card title="SOCKS4" icon="lock">
+    `FtpClientSocks4Proxy` / `AsyncFtpClientSocks4Proxy`  
+    Older SOCKS protocol. Supports IPv4 addresses only; no hostname resolution at the proxy.
+  </Card>
+  <Card title="SOCKS4a" icon="lock">
+    `FtpClientSocks4aProxy` / `AsyncFtpClientSocks4aProxy`  
+    Extension of SOCKS4 that allows the proxy to resolve hostnames.
+  </Card>
+  <Card title="UserAtHost" icon="user">
+    `FtpClientUserAtHostProxy` / `AsyncFtpClientUserAtHostProxy`  
+    Embeds the target host in the FTP username as `user@host:port`. Used by some legacy FTP-aware firewalls.
+  </Card>
+  <Card title="BlueCoat" icon="building">
+    `FtpClientBlueCoatProxy` / `AsyncFtpClientBlueCoatProxy`  
+    Variant of UserAtHost that waits for a `220` greeting before authenticating. For Blue Coat FTP Service servers.
+  </Card>
+</CardGroup>
+
+## HTTP 1.1 proxy
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    var client = new FtpClientHttp11Proxy(new FtpProxyProfile() {
+        ProxyHost        = "http://myproxy.com/",
+        ProxyPort        = 1234,
+        ProxyCredentials = new NetworkCredential("system", "123"),
+        FtpHost          = "123.123.123.123",
+        FtpPort          = 1234,
+        FtpCredentials   = new NetworkCredential("david", "pass123"),
+    });
+
+    client.Connect();
+
+    foreach (FtpListItem item in client.GetListing("/")) {
+        Console.WriteLine(item.FullName);
+    }
+
+    client.Disconnect();
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    var client = new AsyncFtpClientHttp11Proxy(new FtpProxyProfile() {
+        ProxyHost        = "http://myproxy.com/",
+        ProxyPort        = 1234,
+        ProxyCredentials = new NetworkCredential("system", "123"),
+        FtpHost          = "123.123.123.123",
+        FtpPort          = 1234,
+        FtpCredentials   = new NetworkCredential("david", "pass123"),
+    });
+
+    await client.Connect(token);
+
+    foreach (FtpListItem item in await client.GetListing("/", token: token)) {
+        Console.WriteLine(item.FullName);
+    }
+
+    await client.Disconnect(token);
+    ```
+  </Tab>
+</Tabs>
+
+## SOCKS5 proxy
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    var client = new FtpClientSocks5Proxy(new FtpProxyProfile() {
+        ProxyHost        = "http://myproxy.com/",
+        ProxyPort        = 1234,
+        ProxyCredentials = new NetworkCredential("system", "123"),
+        FtpHost          = "123.123.123.123",
+        FtpPort          = 1234,
+        FtpCredentials   = new NetworkCredential("david", "pass123"),
+    });
+
+    client.Connect();
+
+    client.UploadFile(@"C:\MyVideo.mp4", "/htdocs/MyVideo.mp4");
+    client.DownloadFile(@"C:\MyVideo_copy.mp4", "/htdocs/MyVideo.mp4");
+    client.DeleteFile("/htdocs/MyVideo.mp4");
+
+    client.Disconnect();
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    var client = new AsyncFtpClientSocks5Proxy(new FtpProxyProfile() {
+        ProxyHost        = "http://myproxy.com/",
+        ProxyPort        = 1234,
+        ProxyCredentials = new NetworkCredential("system", "123"),
+        FtpHost          = "123.123.123.123",
+        FtpPort          = 1234,
+        FtpCredentials   = new NetworkCredential("david", "pass123"),
+    });
+
+    await client.Connect(token);
+    await client.UploadFile(@"C:\MyVideo.mp4", "/htdocs/MyVideo.mp4", token: token);
+    await client.Disconnect(token);
+    ```
+  </Tab>
+</Tabs>
+
+## SOCKS4 proxy
+
+```csharp
+var client = new FtpClientSocks4Proxy(new FtpProxyProfile() {
+    ProxyHost        = "http://myproxy.com/",
+    ProxyPort        = 1234,
+    ProxyCredentials = new NetworkCredential("system", "123"),
+    FtpHost          = "123.123.123.123",
+    FtpPort          = 1234,
+    FtpCredentials   = new NetworkCredential("david", "pass123"),
+});
+
+client.Connect();
+// ... use client normally
+client.Disconnect();
+```
+
+## SOCKS4a proxy
+
+SOCKS4a lets the proxy server resolve the hostname rather than requiring the client to provide an IP address.
+
+```csharp
+var client = new FtpClientSocks4aProxy(new FtpProxyProfile() {
+    ProxyHost        = "http://myproxy.com/",
+    ProxyPort        = 1234,
+    ProxyCredentials = new NetworkCredential("system", "123"),
+    FtpHost          = "ftp.example.com",   // hostname, not IP
+    FtpPort          = 21,
+    FtpCredentials   = new NetworkCredential("david", "pass123"),
+});
+
+client.Connect();
+// ... use client normally
+client.Disconnect();
+```
+
+## UserAtHost proxy
+
+`FtpClientUserAtHostProxy` encodes the FTP target into the username as `user@host:port`. No `FtpProxyProfile.ProxyHost` is needed because the FTP session itself goes directly to the firewall/proxy.
+
+```csharp
+var client = new FtpClientUserAtHostProxy(new FtpProxyProfile() {
+    ProxyHost        = "firewall.example.com",
+    ProxyPort        = 21,
+    ProxyCredentials = new NetworkCredential("proxyuser", "proxypass"),
+    FtpHost          = "ftp.example.com",
+    FtpPort          = 21,
+    FtpCredentials   = new NetworkCredential("ftpuser", "ftppass"),
+});
+
+client.Connect();
+client.Disconnect();
+```
+
+## BlueCoat proxy
+
+`FtpClientBlueCoatProxy` behaves like UserAtHost but waits for a `220` FTP greeting from the proxy before sending credentials. Use this class when connecting through a Blue Coat FTP Service appliance.
+
+```csharp
+var client = new FtpClientBlueCoatProxy(new FtpProxyProfile() {
+    ProxyHost        = "bluecoat.example.com",
+    ProxyPort        = 21,
+    ProxyCredentials = new NetworkCredential("proxyuser", "proxypass"),
+    FtpHost          = "ftp.example.com",
+    FtpPort          = 21,
+    FtpCredentials   = new NetworkCredential("ftpuser", "ftppass"),
+});
+
+client.Connect();
+client.Disconnect();
+```
+
+## Choosing a proxy type
+
+| Type | Auth | Hostname resolution | Notes |
+|---|---|---|---|
+| HTTP 1.1 | Basic (optional) | Client | Most widely available. Use as first choice. |
+| SOCKS5 | Username/password (optional) | Proxy | Best general-purpose SOCKS option. |
+| SOCKS4a | None | Proxy | Use when server address is a hostname and SOCKS5 is unavailable. |
+| SOCKS4 | None | Client | Legacy; requires IP address for `FtpHost`. |
+| UserAtHost | Via FTP login | N/A | For older FTP-aware firewalls that rewrite the username. |
+| BlueCoat | Via FTP login | N/A | UserAtHost variant for Blue Coat FTP Service appliances. |
+
+<Note>
+  All proxy classes in the `FluentFTP.Proxy.SyncProxy` namespace have async equivalents in `FluentFTP.Proxy.AsyncProxy` prefixed with `Async` (e.g., `AsyncFtpClientHttp11Proxy`). The async classes accept a `CancellationToken` on every method call.
+</Note>

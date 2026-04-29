@@ -1,81 +1,263 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
-icon: 'rocket'
+title: "FluentFTP quickstart: connect and transfer files"
+description: "Connect to an FTP server, list files, upload and download, and manage directories — using either the synchronous FtpClient or the async AsyncFtpClient."
 ---
 
-## Get started in three steps
+This guide walks you through everything you need to start working with an FTP server using FluentFTP. You'll connect, browse the server, transfer files, manage directories, and disconnect — in about a dozen lines of code. All examples are shown in both synchronous (`FtpClient`) and async (`AsyncFtpClient`) variants.
 
-Get your documentation site running locally and make your first customization.
+<Steps>
 
-### Step 1: Set up your local environment
+<Step title="Install the package">
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+Add FluentFTP to your project from NuGet:
 
-### Step 2: Deploy your changes
+```bash
+dotnet add package FluentFTP
+```
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+See the [installation guide](/installation) for other install methods and optional packages.
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+</Step>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+<Step title="Create a client">
 
-### Step 3: Go live
+Create an `FtpClient` (synchronous) or `AsyncFtpClient` (async) with your server's host, username, and password. Remove the credentials to connect as an anonymous user.
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+<Tabs>
+  <Tab title="Synchronous">
+    ```csharp
+    var client = new FtpClient("123.123.123.123", "david", "pass123");
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var client = new AsyncFtpClient("123.123.123.123", "david", "pass123");
+    ```
+  </Tab>
+</Tabs>
+
+</Step>
+
+<Step title="Connect to the server">
+
+Call `AutoConnect` to connect and automatically detect the working FTP settings for the server. FluentFTP probes the server and picks the best connection profile — no manual tuning required.
+
+<Tabs>
+  <Tab title="Synchronous">
+    ```csharp
+    // connect to the server and automatically detect working FTP settings
+    client.AutoConnect();
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    // connect to the server and automatically detect working FTP settings
+    await client.AutoConnect();
+    ```
+  </Tab>
+</Tabs>
+
+<Tip>
+  `AutoConnect` probes for the optimal connection settings by testing common configurations. Use `Connect()` instead if you've already configured the client with specific settings and want to skip the probing step.
+</Tip>
+
+</Step>
+
+<Step title="List files and get file info">
+
+Use `GetListing` to retrieve files and directories. You can then query file size, checksum, and modified time for each item.
+
+<Tabs>
+  <Tab title="Synchronous">
+    ```csharp
+    // get a list of files and directories in the "/htdocs" folder
+    foreach (FtpListItem item in client.GetListing("/htdocs")) {
+
+        // if this is a file
+        if (item.Type == FtpObjectType.File) {
+
+            // get the file size
+            long size = client.GetFileSize(item.FullName);
+
+            // calculate a hash for the file on the server side (default algorithm)
+            FtpHash hash = client.GetChecksum(item.FullName);
+        }
+
+        // get modified date/time of the file or folder
+        DateTime time = client.GetModifiedTime(item.FullName);
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    // get a list of files and directories in the "/htdocs" folder
+    foreach (FtpListItem item in await client.GetListing("/htdocs")) {
+
+        // if this is a file
+        if (item.Type == FtpObjectType.File) {
+
+            // get the file size
+            long size = await client.GetFileSize(item.FullName);
+
+            // calculate a hash for the file on the server side (default algorithm)
+            FtpHash hash = await client.GetChecksum(item.FullName);
+        }
+
+        // get modified date/time of the file or folder
+        DateTime time = await client.GetModifiedTime(item.FullName);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+</Step>
+
+<Step title="Upload and download files">
+
+`UploadFile` and `DownloadFile` handle single file transfers. `CompareFile` lets you verify a local file matches the remote copy using a hash.
+
+<Tabs>
+  <Tab title="Synchronous">
+    ```csharp
+    // upload a file
+    client.UploadFile(@"C:\MyVideo.mp4", "/htdocs/MyVideo.mp4");
+
+    // move the uploaded file
+    client.MoveFile("/htdocs/MyVideo.mp4", "/htdocs/MyVideo_2.mp4");
+
+    // download the file again
+    client.DownloadFile(@"C:\MyVideo_2.mp4", "/htdocs/MyVideo_2.mp4");
+
+    // compare the downloaded file with the server
+    if (client.CompareFile(@"C:\MyVideo_2.mp4", "/htdocs/MyVideo_2.mp4") == FtpCompareResult.Equal) { }
+
+    // delete the file
+    client.DeleteFile("/htdocs/MyVideo_2.mp4");
+
+    // upload a file and retry 3 times before giving up
+    client.Config.RetryAttempts = 3;
+    client.UploadFile(@"C:\MyVideo.mp4", "/htdocs/big.txt", FtpRemoteExists.Overwrite, false, FtpVerify.Retry);
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    // upload a file
+    await client.UploadFile(@"C:\MyVideo.mp4", "/htdocs/MyVideo.mp4");
+
+    // move the uploaded file
+    await client.MoveFile("/htdocs/MyVideo.mp4", "/htdocs/MyVideo_2.mp4");
+
+    // download the file again
+    await client.DownloadFile(@"C:\MyVideo_2.mp4", "/htdocs/MyVideo_2.mp4");
+
+    // compare the downloaded file with the server
+    if (await client.CompareFile(@"C:\MyVideo_2.mp4", "/htdocs/MyVideo_2.mp4") == FtpCompareResult.Equal) { }
+
+    // delete the file
+    await client.DeleteFile("/htdocs/MyVideo_2.mp4");
+
+    // upload a file and retry 3 times before giving up
+    client.Config.RetryAttempts = 3;
+    await client.UploadFile(@"C:\MyVideo.mp4", "/htdocs/big.txt", FtpRemoteExists.Overwrite, false, FtpVerify.Retry);
+    ```
+  </Tab>
+</Tabs>
+
+</Step>
+
+<Step title="Sync directories">
+
+`UploadDirectory` and `DownloadDirectory` transfer entire folder trees. Use `FtpFolderSyncMode.Update` to copy only new or changed files, or `FtpFolderSyncMode.Mirror` to also delete files on the destination that no longer exist on the source.
+
+<Tabs>
+  <Tab title="Synchronous">
+    ```csharp
+    // upload a folder and all its files
+    client.UploadDirectory(@"C:\website\videos\", @"/public_html/videos", FtpFolderSyncMode.Update);
+
+    // upload a folder and all its files, and delete extra files on the server
+    client.UploadDirectory(@"C:\website\assets\", @"/public_html/assets", FtpFolderSyncMode.Mirror);
+
+    // download a folder and all its files
+    client.DownloadDirectory(@"C:\website\logs\", @"/public_html/logs", FtpFolderSyncMode.Update);
+
+    // download a folder and all its files, and delete extra files on disk
+    client.DownloadDirectory(@"C:\website\dailybackup\", @"/public_html/", FtpFolderSyncMode.Mirror);
+
+    // delete a folder recursively
+    client.DeleteDirectory("/htdocs/extras/");
+
+    // check if a file exists
+    if (client.FileExists("/htdocs/big2.txt")) { }
+
+    // check if a folder exists
+    if (client.DirectoryExists("/htdocs/extras/")) { }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    // upload a folder and all its files
+    await client.UploadDirectory(@"C:\website\videos\", @"/public_html/videos", FtpFolderSyncMode.Update);
+
+    // upload a folder and all its files, and delete extra files on the server
+    await client.UploadDirectory(@"C:\website\assets\", @"/public_html/assets", FtpFolderSyncMode.Mirror);
+
+    // download a folder and all its files
+    await client.DownloadDirectory(@"C:\website\logs\", @"/public_html/logs", FtpFolderSyncMode.Update);
+
+    // download a folder and all its files, and delete extra files on disk
+    await client.DownloadDirectory(@"C:\website\dailybackup\", @"/public_html/", FtpFolderSyncMode.Mirror);
+
+    // delete a folder recursively
+    await client.DeleteDirectory("/htdocs/extras/");
+
+    // check if a file exists
+    if (await client.FileExists("/htdocs/big2.txt")) { }
+
+    // check if a folder exists
+    if (await client.DirectoryExists("/htdocs/extras/")) { }
+    ```
+  </Tab>
+</Tabs>
+
+</Step>
+
+<Step title="Disconnect">
+
+Always disconnect when you're done to cleanly close the connection.
+
+<Tabs>
+  <Tab title="Synchronous">
+    ```csharp
+    // disconnect! good bye!
+    client.Disconnect();
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    // disconnect! good bye!
+    await client.Disconnect();
+    ```
+  </Tab>
+</Tabs>
+
+</Step>
+
+</Steps>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="FTPS & SSL/TLS" icon="lock" href="/connecting/ftps-ssl-tls">
+    Secure your connections with explicit or implicit FTPS.
+  </Card>
+  <Card title="Directory sync" icon="arrows-rotate" href="/file-operations/directory-sync">
+    Mirror or update directories with fine-grained control.
+  </Card>
+  <Card title="Auto-connect" icon="plug" href="/connecting/auto-connect">
+    Learn how AutoConnect detects the best settings for any server.
+  </Card>
+  <Card title="API reference" icon="code" href="/api/ftp-client">
+    Browse the full FtpClient and AsyncFtpClient method reference.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

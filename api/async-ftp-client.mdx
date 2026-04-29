@@ -1,0 +1,395 @@
+---
+title: "AsyncFtpClient — async FTP/FTPS client reference"
+description: "Complete API reference for AsyncFtpClient, FluentFTP's Task-returning async client with CancellationToken support and IAsyncDisposable on .NET 5+."
+---
+
+`AsyncFtpClient` is the fully asynchronous FTP client in FluentFTP. Every method returns a `Task` or `Task<T>` and accepts an optional `CancellationToken`, making it a natural fit for ASP.NET Core, Blazor, MAUI, and any other async-first application. It mirrors the synchronous `FtpClient` API exactly — the only differences are the `Task<T>` return types, `CancellationToken` parameters, and the `IAsyncDisposable` support on .NET 5+ and netstandard2.1+.
+
+```csharp
+using FluentFTP;
+using System.Net;
+
+await using var client = new AsyncFtpClient("ftp.example.com",
+    new NetworkCredential("user", "pass"));
+
+await client.Connect();
+
+foreach (var item in await client.GetListing("/uploads"))
+{
+    Console.WriteLine($"{item.Type}  {item.FullName}  {item.Size}");
+}
+
+await client.UploadFile("localfile.txt", "/uploads/localfile.txt");
+await client.Disconnect();
+```
+
+<Note>
+  On .NET 5+ and netstandard2.1+, `AsyncFtpClient` implements `IAsyncDisposable`. Use `await using` to ensure the connection is properly closed even when an exception is thrown.
+</Note>
+
+---
+
+## Properties
+
+`AsyncFtpClient` exposes the same properties as `FtpClient`. All are inherited from `IBaseFtpClient`. See the [FtpClient properties section](/api/ftp-client#properties) for full descriptions.
+
+| Property | Type | Description |
+|---|---|---|
+| `Host` | `string` | FTP server hostname or IP. |
+| `Port` | `int` | Port to connect to (auto-detected from encryption mode when `0`). |
+| `Credentials` | `NetworkCredential` | Login credentials. |
+| `Config` | `FtpConfig` | All client configuration. |
+| `Logger` | `IFtpLogger` | Structured logging interface. |
+| `LegacyLogger` | `Action<FtpTraceLevel, string>` | Callback-based logging. |
+| `ServerHandler` | `FtpBaseServer` | Active or custom server handler. |
+| `Encoding` | `System.Text.Encoding` | Control-connection text encoding. |
+| `IsConnected` | `bool` | Socket is open. |
+| `IsAuthenticated` | `bool` | Connected and credentials accepted. |
+| `IsEncrypted` | `bool` | TLS active on control connection. |
+| `IsDisposed` | `bool` | Instance has been disposed. |
+| `Capabilities` | `List<FtpCapability>` | Server-advertised capabilities. |
+| `HashAlgorithms` | `FtpHashAlgorithm` | Server-supported hash algorithms. |
+| `LastReply` | `FtpReply` | Most recent server reply. |
+
+---
+
+## Events
+
+<ResponseField name="ValidateCertificate" type="event FtpSslValidation">
+  Fired during TLS negotiation. Subscribe to inspect and accept or reject the server certificate.
+</ResponseField>
+
+<ResponseField name="ConfigureAuthentication" type="event FttpSslAuthentication">
+  Fired before the TLS handshake on .NET 5+ / netstandard2.1+. Use to customise `SslClientAuthenticationOptions`.
+</ResponseField>
+
+---
+
+## Connection methods
+
+<ResponseField name="Connect(CancellationToken token)" type="Task">
+  Opens the control connection and authenticates asynchronously.
+
+  <ParamField name="token" type="CancellationToken">Optional cancellation token.</ParamField>
+</ResponseField>
+
+<ResponseField name="Connect(FtpProfile profile, CancellationToken token)" type="Task">
+  Connects using all settings from a previously discovered `FtpProfile`.
+</ResponseField>
+
+<ResponseField name="Connect(bool reConnect, CancellationToken token)" type="Task">
+  Connects or reconnects. Pass `true` to force a disconnect before reconnecting.
+</ResponseField>
+
+<ResponseField name="AutoConnect(CancellationToken token)" type="Task&lt;FtpProfile&gt;">
+  Discovers a working connection profile and connects with it. Returns the active profile or `null`.
+</ResponseField>
+
+<ResponseField name="AutoDetect(bool firstOnly, bool cloneConnection, CancellationToken token)" type="Task&lt;List&lt;FtpProfile&gt;&gt;">
+  Probes the server to find all working encryption/connection combinations.
+
+  <ParamField name="firstOnly" type="bool">Stop after the first working profile.</ParamField>
+  <ParamField name="cloneConnection" type="bool">Use a separate connection for probing.</ParamField>
+</ResponseField>
+
+<ResponseField name="AutoDetect(FtpAutoDetectConfig config, CancellationToken token)" type="Task&lt;List&lt;FtpProfile&gt;&gt;">
+  Advanced overload accepting an `FtpAutoDetectConfig` object.
+</ResponseField>
+
+<ResponseField name="Disconnect(CancellationToken token)" type="Task">
+  Sends QUIT and closes the control connection gracefully.
+</ResponseField>
+
+<ResponseField name="HasFeature(FtpCapability cap)" type="bool">
+  Synchronous check — returns `true` if the server advertised the capability.
+</ResponseField>
+
+<ResponseField name="Execute(string command, CancellationToken token)" type="Task&lt;FtpReply&gt;">
+  Sends a raw FTP command and returns the server reply.
+</ResponseField>
+
+<ResponseField name="Execute(string command, int linesExpected, CancellationToken token)" type="Task&lt;FtpReply&gt;">
+  Sends a command and reads exactly `linesExpected` response lines.
+</ResponseField>
+
+<ResponseField name="ExecuteDownloadText(string command, CancellationToken token)" type="Task&lt;List&lt;string&gt;&gt;">
+  Sends a command and returns all response lines as a list.
+</ResponseField>
+
+<ResponseField name="GetReply(CancellationToken token)" type="Task&lt;FtpReply&gt;">
+  Reads the next pending server reply without sending a command.
+</ResponseField>
+
+<ResponseField name="DisableUTF8(CancellationToken token)" type="Task">
+  Sends `OPTS UTF8 OFF` to disable UTF-8 mode on the server.
+</ResponseField>
+
+---
+
+## File management
+
+<ResponseField name="DeleteFile(string path, CancellationToken token)" type="Task">
+  Deletes a remote file.
+
+  <ParamField name="path" type="string">Absolute remote file path.</ParamField>
+</ResponseField>
+
+<ResponseField name="DeleteDirectory(string path, CancellationToken token)" type="Task">
+  Recursively deletes a remote directory and all contents.
+</ResponseField>
+
+<ResponseField name="DeleteDirectory(string path, FtpListOption options, CancellationToken token)" type="Task">
+  Deletes a directory with custom listing options.
+</ResponseField>
+
+<ResponseField name="EmptyDirectory(string path, CancellationToken token)" type="Task">
+  Removes all contents inside a directory but leaves the directory itself.
+</ResponseField>
+
+<ResponseField name="EmptyDirectory(string path, FtpListOption options, CancellationToken token)" type="Task">
+  Empties a directory using custom listing options.
+</ResponseField>
+
+<ResponseField name="FileExists(string path, CancellationToken token)" type="Task&lt;bool&gt;">
+  Returns `true` if the remote file exists.
+</ResponseField>
+
+<ResponseField name="DirectoryExists(string path, CancellationToken token)" type="Task&lt;bool&gt;">
+  Returns `true` if the remote directory exists.
+</ResponseField>
+
+<ResponseField name="CreateDirectory(string path, CancellationToken token)" type="Task&lt;bool&gt;">
+  Creates a remote directory. Returns `true` if it was created, `false` if it already existed.
+</ResponseField>
+
+<ResponseField name="CreateDirectory(string path, bool force, CancellationToken token)" type="Task&lt;bool&gt;">
+  Creates a remote directory, optionally creating all missing parent directories when `force` is `true`.
+</ResponseField>
+
+<ResponseField name="Rename(string path, string dest, CancellationToken token)" type="Task">
+  Renames or moves a remote file or directory.
+</ResponseField>
+
+<ResponseField name="MoveFile(string path, string dest, FtpRemoteExists existsMode, CancellationToken token)" type="Task&lt;bool&gt;">
+  Moves a remote file.
+
+  <ParamField name="existsMode" type="FtpRemoteExists">Behaviour when the destination already exists. Defaults to `Overwrite`.</ParamField>
+</ResponseField>
+
+<ResponseField name="MoveDirectory(string path, string dest, FtpRemoteExists existsMode, CancellationToken token)" type="Task&lt;bool&gt;">
+  Moves a remote directory.
+</ResponseField>
+
+---
+
+## Permissions
+
+<ResponseField name="SetFilePermissions(string path, int permissions, CancellationToken token)" type="Task">
+  Sets UNIX permissions using a numeric integer (e.g. `755`).
+</ResponseField>
+
+<ResponseField name="SetFilePermissions(string path, FtpPermission owner, FtpPermission group, FtpPermission other, CancellationToken token)" type="Task">
+  Sets permissions using `FtpPermission` flags for owner, group, and others.
+</ResponseField>
+
+<ResponseField name="Chmod(string path, int permissions, CancellationToken token)" type="Task">
+  Alias for `SetFilePermissions(path, permissions, token)`.
+</ResponseField>
+
+<ResponseField name="Chmod(string path, FtpPermission owner, FtpPermission group, FtpPermission other, CancellationToken token)" type="Task">
+  Alias for the three-argument `SetFilePermissions` overload.
+</ResponseField>
+
+<ResponseField name="GetFilePermissions(string path, CancellationToken token)" type="Task&lt;FtpListItem&gt;">
+  Returns an `FtpListItem` with permission fields populated for the given path.
+</ResponseField>
+
+<ResponseField name="GetChmod(string path, CancellationToken token)" type="Task&lt;int&gt;">
+  Returns the numeric CHMOD value for the given path.
+</ResponseField>
+
+---
+
+## Directory navigation
+
+<ResponseField name="SetWorkingDirectory(string path, CancellationToken token)" type="Task">
+  Changes the current working directory on the server (CWD).
+</ResponseField>
+
+<ResponseField name="GetWorkingDirectory(CancellationToken token)" type="Task&lt;string&gt;">
+  Returns the current working directory path (PWD).
+</ResponseField>
+
+<ResponseField name="GetListing(CancellationToken token)" type="Task&lt;FtpListItem[]&gt;">
+  Lists the contents of the current working directory.
+</ResponseField>
+
+<ResponseField name="GetListing(string path, CancellationToken token)" type="Task&lt;FtpListItem[]&gt;">
+  Lists the given remote directory.
+</ResponseField>
+
+<ResponseField name="GetListing(string path, FtpListOption options, CancellationToken token)" type="Task&lt;FtpListItem[]&gt;">
+  Lists a directory with additional options (recursive, fetch sizes, etc.).
+</ResponseField>
+
+<ResponseField name="GetListingEnumerable(string path, FtpListOption options, CancellationToken token, CancellationToken enumToken)" type="IAsyncEnumerable&lt;FtpListItem&gt;">
+  (.NET 5+ only) Streams directory entries as an async enumerable — useful for very large directories to avoid buffering all entries in memory.
+
+  <ParamField name="token" type="CancellationToken">Cancels the underlying FTP listing command.</ParamField>
+  <ParamField name="enumToken" type="CancellationToken">Cancels the enumeration loop.</ParamField>
+</ResponseField>
+
+<ResponseField name="GetNameListing(CancellationToken token)" type="Task&lt;string[]&gt;">
+  Returns just file/directory names (NLST) in the current directory.
+</ResponseField>
+
+<ResponseField name="GetNameListing(string path, CancellationToken token)" type="Task&lt;string[]&gt;">
+  Returns just file/directory names for the given path.
+</ResponseField>
+
+<ResponseField name="GetObjectInfo(string path, bool dateModified, CancellationToken token)" type="Task&lt;FtpListItem&gt;">
+  Returns metadata for a single remote path entry.
+</ResponseField>
+
+---
+
+## File info
+
+<ResponseField name="GetFileSize(string path, long defaultValue, CancellationToken token)" type="Task&lt;long&gt;">
+  Returns the size of a remote file in bytes, or `defaultValue` if unavailable.
+</ResponseField>
+
+<ResponseField name="GetModifiedTime(string path, CancellationToken token)" type="Task&lt;DateTime&gt;">
+  Returns the last-modified timestamp of a remote file.
+</ResponseField>
+
+<ResponseField name="SetModifiedTime(string path, DateTime date, CancellationToken token)" type="Task">
+  Sets the last-modified timestamp of a remote file.
+</ResponseField>
+
+---
+
+## File transfers
+
+### Upload
+
+<ResponseField name="UploadFile(string localPath, string remotePath, FtpRemoteExists existsMode, bool createRemoteDir, FtpVerify verifyOptions, IProgress&lt;FtpProgress&gt; progress, CancellationToken token)" type="Task&lt;FtpStatus&gt;">
+  Uploads a local file to a remote path.
+
+  <ParamField name="localPath" type="string">Absolute local file path.</ParamField>
+  <ParamField name="remotePath" type="string">Absolute remote file path.</ParamField>
+  <ParamField name="existsMode" type="FtpRemoteExists">Behaviour when the remote file already exists.</ParamField>
+  <ParamField name="progress" type="IProgress&lt;FtpProgress&gt;">Optional progress reporter (use `IProgress<T>` instead of `Action<T>` in async code).</ParamField>
+  <ParamField name="token" type="CancellationToken">Cancellation token.</ParamField>
+</ResponseField>
+
+<ResponseField name="UploadFiles(IEnumerable&lt;string&gt; localPaths, string remoteDir, FtpRemoteExists existsMode, bool createRemoteDir, FtpVerify verifyOptions, FtpError errorHandling, CancellationToken token, IProgress&lt;FtpProgress&gt; progress, List&lt;FtpRule&gt; rules)" type="Task&lt;List&lt;FtpResult&gt;&gt;">
+  Uploads multiple local files (by path) to a remote directory.
+</ResponseField>
+
+<ResponseField name="UploadFiles(IEnumerable&lt;FileInfo&gt; localFiles, string remoteDir, ...)" type="Task&lt;List&lt;FtpResult&gt;&gt;">
+  Uploads multiple `FileInfo` objects to a remote directory.
+</ResponseField>
+
+<ResponseField name="UploadStream(Stream fileStream, string remotePath, FtpRemoteExists existsMode, bool createRemoteDir, IProgress&lt;FtpProgress&gt; progress, CancellationToken token)" type="Task&lt;FtpStatus&gt;">
+  Uploads a `Stream` to a remote file.
+</ResponseField>
+
+<ResponseField name="UploadBytes(byte[] fileData, string remotePath, FtpRemoteExists existsMode, bool createRemoteDir, IProgress&lt;FtpProgress&gt; progress, CancellationToken token)" type="Task&lt;FtpStatus&gt;">
+  Uploads a byte array to a remote file.
+</ResponseField>
+
+<ResponseField name="UploadDirectory(string localFolder, string remoteFolder, FtpFolderSyncMode mode, FtpRemoteExists existsMode, FtpVerify verifyOptions, List&lt;FtpRule&gt; rules, IProgress&lt;FtpProgress&gt; progress, CancellationToken token)" type="Task&lt;List&lt;FtpResult&gt;&gt;">
+  Uploads an entire local directory tree to the server.
+
+  <ParamField name="mode" type="FtpFolderSyncMode">`Update` (safe) or `Mirror` (deletes extra remote files).</ParamField>
+</ResponseField>
+
+### Download
+
+<ResponseField name="DownloadFile(string localPath, string remotePath, FtpLocalExists existsMode, FtpVerify verifyOptions, IProgress&lt;FtpProgress&gt; progress, CancellationToken token)" type="Task&lt;FtpStatus&gt;">
+  Downloads a remote file to a local path.
+</ResponseField>
+
+<ResponseField name="DownloadFiles(string localDir, IEnumerable&lt;string&gt; remotePaths, FtpLocalExists existsMode, FtpVerify verifyOptions, FtpError errorHandling, CancellationToken token, IProgress&lt;FtpProgress&gt; progress, List&lt;FtpRule&gt; rules)" type="Task&lt;List&lt;FtpResult&gt;&gt;">
+  Downloads multiple remote files to a local directory.
+</ResponseField>
+
+<ResponseField name="DownloadStream(Stream outStream, string remotePath, long restartPosition, IProgress&lt;FtpProgress&gt; progress, CancellationToken token, long stopPosition)" type="Task&lt;bool&gt;">
+  Downloads a remote file into an existing `Stream`.
+</ResponseField>
+
+<ResponseField name="DownloadBytes(string remotePath, long restartPosition, IProgress&lt;FtpProgress&gt; progress, CancellationToken token, long stopPosition)" type="Task&lt;byte[]&gt;">
+  Downloads a remote file and returns it as a byte array.
+</ResponseField>
+
+<ResponseField name="DownloadBytes(string remotePath, CancellationToken token)" type="Task&lt;byte[]&gt;">
+  Convenience overload — downloads a remote file into a byte array with no progress reporting.
+</ResponseField>
+
+<ResponseField name="DownloadUriBytes(string uri, IProgress&lt;FtpProgress&gt; progress, CancellationToken token)" type="Task&lt;byte[]&gt;">
+  Downloads a file identified by an FTP URI string.
+</ResponseField>
+
+<ResponseField name="DownloadDirectory(string localFolder, string remoteFolder, FtpFolderSyncMode mode, FtpLocalExists existsMode, FtpVerify verifyOptions, List&lt;FtpRule&gt; rules, IProgress&lt;FtpProgress&gt; progress, CancellationToken token)" type="Task&lt;List&lt;FtpResult&gt;&gt;">
+  Downloads an entire remote directory tree.
+</ResponseField>
+
+---
+
+## Low-level stream access
+
+<Warning>
+  Streams opened by these methods must be disposed before issuing any further FTP commands. Always use `await using`.
+</Warning>
+
+<ResponseField name="OpenRead(string path, FtpDataType type, long restart, bool checkIfFileExists, CancellationToken token)" type="Task&lt;Stream&gt;">
+  Opens a remote file for reading.
+
+  <ParamField name="type" type="FtpDataType">`Binary` (default) or `ASCII`.</ParamField>
+  <ParamField name="restart" type="long">Byte offset to begin from.</ParamField>
+</ResponseField>
+
+<ResponseField name="OpenWrite(string path, FtpDataType type, bool checkIfFileExists, CancellationToken token)" type="Task&lt;Stream&gt;">
+  Opens a remote file for writing (overwrite).
+</ResponseField>
+
+<ResponseField name="OpenAppend(string path, FtpDataType type, bool checkIfFileExists, CancellationToken token)" type="Task&lt;Stream&gt;">
+  Opens a remote file for appending.
+</ResponseField>
+
+---
+
+## Hashing and comparison
+
+<ResponseField name="GetChecksum(string path, FtpHashAlgorithm algorithm, CancellationToken token)" type="Task&lt;FtpHash&gt;">
+  Retrieves the server-side checksum of a remote file.
+
+  <ParamField name="algorithm" type="FtpHashAlgorithm">Hash algorithm to use. `NONE` lets the server choose.</ParamField>
+</ResponseField>
+
+<ResponseField name="CompareFile(string localPath, string remotePath, FtpCompareOption options, CancellationToken token)" type="Task&lt;FtpCompareResult&gt;">
+  Compares a local file against its remote counterpart.
+
+  <ParamField name="options" type="FtpCompareOption">Comparison mode: size, date, checksum, or `Auto`.</ParamField>
+</ResponseField>
+
+---
+
+## CancellationToken usage
+
+Every async method accepts a `CancellationToken` as its last parameter (defaulting to `default`). Pass a token from a `CancellationTokenSource` to cancel long-running operations such as large uploads or directory scans.
+
+```csharp
+using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+
+try
+{
+    await client.UploadDirectory("/local/data", "/remote/data",
+        token: cts.Token);
+}
+catch (OperationCanceledException)
+{
+    Console.WriteLine("Upload cancelled after 2 minutes.");
+}
+```

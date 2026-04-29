@@ -1,126 +1,102 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mintlify Starter Kit",
+  "name": "FluentFTP",
+  "theme": "luma",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#044c84"
   },
   "favicon": "/favicon.svg",
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/robinrodricks/FluentFTP"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/robinrodricks/FluentFTP"
+    }
+  },
   "navigation": {
     "tabs": [
       {
-        "tab": "Guides",
+        "tab": "Documentation",
         "groups": [
           {
-            "group": "Getting started",
+            "group": "Get Started",
             "pages": [
-              "index",
-              "quickstart",
-              "development"
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Connecting",
+            "pages": [
+              "connecting/basic-connection",
+              "connecting/auto-connect",
+              "connecting/ftps-ssl-tls",
+              "connecting/proxies"
+            ]
+          },
+          {
+            "group": "File Operations",
+            "pages": [
+              "file-operations/upload-download",
+              "file-operations/directory-sync",
+              "file-operations/file-management",
+              "file-operations/hashing-verification"
+            ]
+          },
+          {
+            "group": "Advanced",
+            "pages": [
+              "advanced/async-support",
+              "advanced/fxp-transfers",
+              "advanced/rules-filtering",
+              "advanced/monitors",
+              "advanced/logging"
             ]
           },
           {
             "group": "Customization",
             "pages": [
-              "essentials/settings",
-              "essentials/navigation"
-            ]
-          },
-          {
-            "group": "Writing content",
-            "pages": [
-              "essentials/markdown",
-              "essentials/code",
-              "essentials/images",
-              "essentials/components",
-              "essentials/reusable-snippets"
-            ]
-          },
-          {
-            "group": "Agent ready",
-            "pages": [
-              "agent-ready/prompt",
-              "agent-ready/visibility",
-              "agent-ready/contextual",
-              "ai-tools/cursor",
-              "ai-tools/claude-code",
-              "ai-tools/windsurf"
+              "customization/configuration",
+              "customization/custom-servers",
+              "customization/powershell"
             ]
           }
         ]
       },
       {
-        "tab": "API reference",
+        "tab": "API Reference",
         "groups": [
           {
-            "group": "API documentation",
+            "group": "Clients",
             "pages": [
-              "api-reference/introduction"
+              "api/ftp-client",
+              "api/async-ftp-client"
             ]
           },
           {
-            "group": "Endpoint examples",
+            "group": "Models & Enums",
             "pages": [
-              "api-reference/endpoint/get",
-              "api-reference/endpoint/create",
-              "api-reference/endpoint/delete",
-              "api-reference/endpoint/webhook"
+              "api/ftp-config",
+              "api/ftp-list-item",
+              "api/ftp-profile",
+              "api/enums"
+            ]
+          },
+          {
+            "group": "Extensibility",
+            "pages": [
+              "api/ftp-rule",
+              "api/ftp-base-server",
+              "api/ftp-monitor"
             ]
           }
         ]
       }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
-  },
-  "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
-    "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
-    }
-  },
-  "contextual": {
-    "options": [
-     "copy",
-     "view",
-     "chatgpt",
-     "claude",
-     "perplexity",
-     "mcp",
-     "cursor",
-     "vscode"
-   ]
-  },
-  "footer": {
-    "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
-    }
+    ]
   }
 }

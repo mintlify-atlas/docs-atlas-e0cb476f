@@ -1,0 +1,211 @@
+---
+title: "Synchronize local and remote directories via FTP"
+description: "Upload or download entire directory trees to keep a local folder and a remote FTP folder in sync, with optional filtering rules and progress reporting."
+---
+
+`UploadDirectory` and `DownloadDirectory` walk a local or remote folder tree and transfer every file within it. Both methods support two sync modes—one that only adds and updates files, and one that also deletes any files that exist only on the target—plus a flexible rule engine for filtering what gets transferred.
+
+## Upload a directory
+
+`UploadDirectory` compares a local folder against a remote folder and transfers the differences.
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var ftp = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        ftp.Connect();
+
+        // Add and update files only
+        ftp.UploadDirectory(@"C:\website\videos\", @"/public_html/videos",
+            FtpFolderSyncMode.Update);
+
+        // Mirror: also delete remote files that no longer exist locally
+        ftp.UploadDirectory(@"C:\website\assets\", @"/public_html/assets",
+            FtpFolderSyncMode.Mirror);
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var ftp = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        await ftp.Connect(token);
+
+        // Add and update files only
+        await ftp.UploadDirectory(@"C:\website\videos\", @"/public_html/videos",
+            FtpFolderSyncMode.Update, token: token);
+
+        // Mirror: also delete remote files that no longer exist locally
+        await ftp.UploadDirectory(@"C:\website\assets\", @"/public_html/assets",
+            FtpFolderSyncMode.Mirror, token: token);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Download a directory
+
+`DownloadDirectory` works the same way but in reverse—it brings remote files down to a local folder.
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var ftp = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        ftp.Connect();
+
+        // Add and update local files only
+        ftp.DownloadDirectory(@"C:\website\logs\", @"/public_html/logs",
+            FtpFolderSyncMode.Update);
+
+        // Mirror: also delete local files that no longer exist remotely
+        ftp.DownloadDirectory(@"C:\website\dailybackup\", @"/public_html/",
+            FtpFolderSyncMode.Mirror);
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var ftp = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        await ftp.Connect(token);
+
+        // Add and update local files only
+        await ftp.DownloadDirectory(@"C:\website\logs\", @"/public_html/logs",
+            FtpFolderSyncMode.Update, token: token);
+
+        // Mirror: also delete local files that no longer exist remotely
+        await ftp.DownloadDirectory(@"C:\website\dailybackup\", @"/public_html/",
+            FtpFolderSyncMode.Mirror, token: token);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Sync modes
+
+`FtpFolderSyncMode` controls whether the target is brought up to date or made an exact copy of the source.
+
+<CardGroup cols={2}>
+  <Card title="Update" icon="arrow-up">
+    **Safe.** Uploads or downloads all files that are missing or out of date on the target. Files that exist only on the target are left untouched.
+  </Card>
+  <Card title="Mirror" icon="copy">
+    **Destructive.** Uploads or downloads all files that are missing or out of date on the target, then **deletes** any files on the target that do not exist in the source.
+  </Card>
+</CardGroup>
+
+<Warning>
+`FtpFolderSyncMode.Mirror` permanently deletes files on the target that are absent from the source. For uploads this means remote files are deleted; for downloads this means local files are deleted. Use `Update` unless you explicitly need a strict mirror.
+</Warning>
+
+## Filter with rules
+
+Pass a `List<FtpRule>` to restrict which files and folders are transferred. Rules are evaluated in order; a file is transferred only if all rules allow it.
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using FluentFTP.Rules;
+
+    using (var ftp = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        ftp.Connect();
+
+        // Upload only PDF files smaller than 1 GB
+        var rules = new List<FtpRule> {
+            new FtpFileExtensionRule(true, new List<string> { "pdf" }),
+            new FtpSizeRule(FtpOperator.LessThan, 1_000_000_000),
+        };
+        ftp.UploadDirectory(@"C:\website\attachments\", @"/public_html/attachments",
+            FtpFolderSyncMode.Update, FtpRemoteExists.Skip, FtpVerify.None, rules);
+
+        // Skip common development folders (.git, node_modules, etc.)
+        var skipDev = new List<FtpRule> {
+            new FtpFolderNameRule(false, FtpFolderNameRule.CommonBlacklistedFolders),
+        };
+        ftp.UploadDirectory(@"C:\project\src\", @"/project/src",
+            FtpFolderSyncMode.Update, FtpRemoteExists.Skip, FtpVerify.None, skipDev);
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    using FluentFTP.Rules;
+
+    var token = new CancellationToken();
+    using (var ftp = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        await ftp.Connect(token);
+
+        // Download only PDF files smaller than 1 GB
+        var rules = new List<FtpRule> {
+            new FtpFileExtensionRule(true, new List<string> { "pdf" }),
+            new FtpSizeRule(FtpOperator.LessThan, 1_000_000_000),
+        };
+        await ftp.DownloadDirectory(@"C:\website\attachments\", @"/public_html/attachments",
+            FtpFolderSyncMode.Update, FtpLocalExists.Skip, FtpVerify.None, rules, token: token);
+
+        // Skip common development folders when downloading
+        var skipDev = new List<FtpRule> {
+            new FtpFolderNameRule(false, FtpFolderNameRule.CommonBlacklistedFolders),
+        };
+        await ftp.DownloadDirectory(@"C:\project\src\", @"/project/src",
+            FtpFolderSyncMode.Update, FtpLocalExists.Skip, FtpVerify.None, skipDev, token: token);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+Built-in rule types include:
+
+| Rule class | Filters by |
+|---|---|
+| `FtpFileExtensionRule` | File extension allowlist or blocklist |
+| `FtpSizeRule` | File size with a comparison operator |
+| `FtpFolderNameRule` | Folder name allowlist or blocklist |
+
+## Track progress
+
+Pass an `Action<FtpProgress>` (sync) or `Progress<FtpProgress>` (async) to receive a callback for every file transferred. Use `p.FileIndex` and `p.FileCount` to compute overall batch progress.
+
+```csharp
+Action<FtpProgress> progress = delegate (FtpProgress p) {
+    Console.WriteLine(
+        $"[{p.FileIndex}/{p.FileCount}] {p.RemotePath}  {p.Progress:F1}%  {p.TransferSpeedToString()}");
+};
+
+ftp.UploadDirectory(@"C:\website\", @"/public_html/",
+    FtpFolderSyncMode.Update, FtpRemoteExists.Skip, FtpVerify.None, null, progress);
+```
+
+## Inspect results
+
+Both methods return `List<FtpResult>`. Iterate the list to audit what was transferred, skipped, or failed.
+
+```csharp
+List<FtpResult> results = ftp.UploadDirectory(
+    @"C:\website\", @"/public_html/", FtpFolderSyncMode.Update);
+
+foreach (var r in results) {
+    if (r.IsFailed) {
+        Console.WriteLine($"FAILED  {r.LocalPath}  {r.Exception?.Message}");
+    }
+    else if (r.IsSkipped) {
+        Console.WriteLine($"SKIPPED {r.LocalPath}");
+    }
+    else {
+        Console.WriteLine($"OK      {r.LocalPath} --> {r.RemotePath}");
+    }
+}
+```
+
+`FtpResult` properties:
+
+| Property | Type | Description |
+|---|---|---|
+| `IsSuccess` | `bool` | `true` if the file was transferred or already matched |
+| `IsSkipped` | `bool` | `true` if the file was intentionally skipped |
+| `IsSkippedByRule` | `bool` | `true` if a rule caused the skip |
+| `IsFailed` | `bool` | `true` if an error occurred during transfer |
+| `Exception` | `Exception` | The error, when `IsFailed` is `true` |
+| `LocalPath` | `string` | Absolute local path |
+| `RemotePath` | `string` | Absolute remote path |
+| `Size` | `long` | File size in bytes |

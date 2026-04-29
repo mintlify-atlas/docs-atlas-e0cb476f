@@ -1,0 +1,129 @@
+---
+title: "Connecting to FTP and FTPS servers with FluentFTP"
+description: "Learn how to create FTP and async FTP clients, establish connections, manage credentials, and configure connection behavior in FluentFTP."
+---
+
+FluentFTP provides two client classes for connecting to FTP servers: `FtpClient` for synchronous code and `AsyncFtpClient` for async/await code. Both accept a host, port, and credentials, and expose the same `Connect()` / `Disconnect()` API. The connection is not opened until you call `Connect()`, so you can configure the client before connecting.
+
+## Creating a client
+
+You can construct a client by setting properties directly, or by passing host and credentials to the constructor.
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    // Property-based construction
+    using (var conn = new FtpClient()) {
+        conn.Host = "localhost";
+        conn.Credentials = new NetworkCredential("ftptest", "ftptest");
+        conn.Connect();
+    }
+    ```
+
+    ```csharp
+    // Constructor shorthand
+    using (var conn = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        conn.Connect();
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    // Property-based construction
+    var token = new CancellationToken();
+    using (var conn = new AsyncFtpClient()) {
+        conn.Host = "localhost";
+        conn.Credentials = new NetworkCredential("ftptest", "ftptest");
+        await conn.Connect(token);
+    }
+    ```
+
+    ```csharp
+    // Constructor shorthand
+    var token = new CancellationToken();
+    using (var conn = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        await conn.Connect(token);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+<Tip>
+  Wrapping the client in a `using` statement ensures `Disconnect()` is called automatically when the block exits, even if an exception is thrown.
+</Tip>
+
+## Disconnecting
+
+Call `Disconnect()` (or `await conn.Disconnect(token)`) to close the connection explicitly. When using a `using` statement this happens automatically.
+
+```csharp
+conn.Connect();
+
+// do work ...
+
+conn.Disconnect();
+```
+
+Use `IsConnected` to check whether the connection is currently open before issuing commands:
+
+```csharp
+if (conn.IsConnected) {
+    conn.GetListing("/");
+}
+```
+
+## Connection configuration
+
+Set options on `client.Config` before calling `Connect()`.
+
+### Timeouts
+
+| Property | Default | Description |
+|---|---|---|
+| `Config.ConnectTimeout` | `0` (OS default) | Milliseconds to wait for the initial connection to succeed. |
+| `Config.ReadTimeout` | `15000` (15 s) | Milliseconds to wait for data to be read from the control connection. |
+| `Config.DataConnectionConnectTimeout` | `15000` (15 s) | Milliseconds to wait for a data channel connection. |
+| `Config.DataConnectionReadTimeout` | `15000` (15 s) | Milliseconds to wait for data on the data channel. |
+
+```csharp
+using (var conn = new FtpClient("ftp.example.com", "user", "pass")) {
+    conn.Config.ConnectTimeout = 10000;  // 10 seconds
+    conn.Config.ReadTimeout    = 30000;  // 30 seconds
+    conn.Connect();
+}
+```
+
+### Data connection type
+
+The `Config.DataConnectionType` property controls how data connections are opened. The default is `AutoPassive`, which tries EPSV first and falls back to PASV.
+
+| Value | Description |
+|---|---|
+| `FtpDataConnectionType.AutoPassive` | Try EPSV, fall back to PASV (default) |
+| `FtpDataConnectionType.PASV` | Passive mode (IPv4 only) |
+| `FtpDataConnectionType.EPSV` | Extended passive mode (IPv4 and IPv6) |
+| `FtpDataConnectionType.PORT` | Active mode (IPv4 only) |
+| `FtpDataConnectionType.EPRT` | Extended active mode (IPv4 and IPv6) |
+
+```csharp
+conn.Config.DataConnectionType = FtpDataConnectionType.PASV;
+```
+
+<Note>
+  Passive mode is almost always the right choice when the client is behind a NAT or firewall. Use active mode (`PORT` / `EPRT`) only when the server cannot initiate connections back to the client.
+</Note>
+
+### IP version
+
+By default FluentFTP tries both IPv4 and IPv6 addresses returned during DNS resolution. Restrict to a specific version with `Config.InternetProtocolVersions`:
+
+```csharp
+// IPv4 only
+conn.Config.InternetProtocolVersions = FtpIpVersion.IPv4;
+
+// IPv6 only
+conn.Config.InternetProtocolVersions = FtpIpVersion.IPv6;
+
+// Both (default)
+conn.Config.InternetProtocolVersions = FtpIpVersion.ANY;
+```

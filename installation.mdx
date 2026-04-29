@@ -1,0 +1,102 @@
+---
+title: "Install FluentFTP via NuGet in your .NET project"
+description: "FluentFTP is distributed on NuGet as three separate packages. Install the core package plus optional add-ons for ILogger integration and TLS 1.3 support."
+---
+
+FluentFTP is distributed on NuGet and targets .NET 4.6.2, 4.7.2, .NET 7–9, and .NET Standard 2.0/2.1. There are three packages available depending on your needs: the core library, a logging adapter for `ILogger`-compatible frameworks, and a TLS 1.3 provider backed by GnuTLS.
+
+## Packages
+
+| Package | Purpose |
+|---|---|
+| `FluentFTP` | Core FTP/FTPS client. Start here. |
+| `FluentFTP.Logging` | Connects FluentFTP to `Microsoft.Extensions.Logging`-compatible loggers (NLog, Serilog, Log4Net, etc). |
+| `FluentFTP.GnuTLS` | Enables TLS 1.3 support via GnuTLS, as an alternative to .NET's built-in `SslStream`. |
+
+<Tip>
+  Install only `FluentFTP` to get started. Add `FluentFTP.Logging` if your application already uses an `ILogger`-based logging framework, and `FluentFTP.GnuTLS` only if you specifically need TLS 1.3 connections.
+</Tip>
+
+## Install the core package
+
+Choose your preferred installation method:
+
+<CodeGroup>
+
+```bash dotnet CLI
+dotnet add package FluentFTP
+```
+
+```bash NuGet Package Manager
+Install-Package FluentFTP
+```
+
+```xml PackageReference (.csproj)
+<PackageReference Include="FluentFTP" Version="*" />
+```
+
+</CodeGroup>
+
+## Install the logging adapter
+
+The `FluentFTP.Logging` package provides a small connector that bridges FluentFTP's internal logging to any logger that implements `Microsoft.Extensions.Logging.ILogger` — including NLog, Serilog, Log4Net, and others.
+
+<CodeGroup>
+
+```bash dotnet CLI
+dotnet add package FluentFTP.Logging
+```
+
+```bash NuGet Package Manager
+Install-Package FluentFTP.Logging
+```
+
+```xml PackageReference (.csproj)
+<PackageReference Include="FluentFTP.Logging" Version="*" />
+```
+
+</CodeGroup>
+
+## Install the GnuTLS provider
+
+The `FluentFTP.GnuTLS` package replaces .NET's built-in `SslStream` with a GnuTLS-backed implementation to enable TLS 1.3 for FTPS connections.
+
+<CodeGroup>
+
+```bash dotnet CLI
+dotnet add package FluentFTP.GnuTLS
+```
+
+```bash NuGet Package Manager
+Install-Package FluentFTP.GnuTLS
+```
+
+```xml PackageReference (.csproj)
+<PackageReference Include="FluentFTP.GnuTLS" Version="*" />
+```
+
+</CodeGroup>
+
+## Platform compatibility
+
+| Platform | Supported |
+|---|---|
+| .NET 4.6.2 | Yes |
+| .NET 4.7.2 | Yes |
+| .NET 7.0 | Yes |
+| .NET 8.0 | Yes |
+| .NET 9.0 | Yes |
+| .NET Standard 2.0 | Yes |
+| .NET Standard 2.1 | Yes |
+| Mono 4.6 | Yes (via .NET Standard) |
+| Xamarin.iOS 10.0 | Yes (via .NET Standard) |
+| Xamarin.Android 10.0 | Yes (via .NET Standard) |
+| Universal Windows Platform 10.0 | Yes (via .NET Standard) |
+
+<Note>
+  `FluentFTP.Logging` targets `netstandard2.0` only, which is compatible with all platforms in the table above.
+</Note>
+
+## Next steps
+
+Once installed, follow the [quick start guide](/quickstart) to connect to an FTP server and transfer your first file.

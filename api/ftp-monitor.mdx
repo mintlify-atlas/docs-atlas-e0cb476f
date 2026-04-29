@@ -1,0 +1,92 @@
+---
+title: "FtpMonitor — poll FTP folders for file changes"
+description: "FtpMonitor and AsyncFtpMonitor poll remote FTP directories and fire ChangeDetected events when files are added, modified, or removed from monitored folders."
+---
+
+FluentFTP includes `FtpMonitor` and `AsyncFtpMonitor` — classes that periodically poll one or more remote FTP folders and fire a `ChangeDetected` event whenever files are added, changed, or removed. The monitor owns the FTP client passed to it; do not use the same client instance for other operations while the monitor is active.
+
+## FtpMonitor (synchronous)
+
+```csharp
+using FluentFTP.Monitors;
+
+var ftpClient = new FtpClient("ftp.example.com", "user", "pass");
+
+var monitor = new FtpMonitor(ftpClient, new List<string> { "/uploads", "/incoming" });
+monitor.PollInterval = TimeSpan.FromMinutes(5);
+monitor.WaitForUpload = true;
+monitor.Recursive = false;
+
+monitor.ChangeDetected += (sender, args) => {
+    foreach (var file in args.Added)   Console.WriteLine("Added:   " + file);
+    foreach (var file in args.Changed) Console.WriteLine("Changed: " + file);
+    foreach (var file in args.Removed) Console.WriteLine("Removed: " + file);
+};
+
+monitor.Start();
+
+// ... run your application ...
+
+monitor.Stop();
+```
+
+## AsyncFtpMonitor
+
+The async variant works the same way but uses `AsyncFtpClient` internally:
+
+```csharp
+var ftpClient = new AsyncFtpClient("ftp.example.com", "user", "pass");
+
+var monitor = new AsyncFtpMonitor(ftpClient, new List<string> { "/uploads" });
+monitor.PollInterval = TimeSpan.FromMinutes(2);
+
+monitor.ChangeDetected += (sender, args) => {
+    // handle changes
+};
+
+await monitor.Start();
+// ...
+await monitor.Stop();
+```
+
+## Configuration properties
+
+All configuration is inherited from `BaseFtpMonitor`:
+
+<ResponseField name="PollInterval" type="TimeSpan">
+  How often to poll the remote folder. Default is 10 minutes.
+</ResponseField>
+<ResponseField name="WaitForUpload" type="bool">
+  When `true`, a new file is only reported as "Added" once its size has stabilised across two consecutive polls (i.e., it is no longer being written). Default is `true`.
+</ResponseField>
+<ResponseField name="Recursive" type="bool">
+  When `true`, subfolders are monitored recursively. Default is `false`.
+</ResponseField>
+<ResponseField name="Active" type="bool">
+  Read-only. Returns `true` while the monitor is running.
+</ResponseField>
+<ResponseField name="FolderPaths" type="List<string>">
+  The remote folder paths being monitored. Set via the constructor.
+</ResponseField>
+
+## FtpMonitorEventArgs
+
+The `ChangeDetected` event passes an `FtpMonitorEventArgs` object:
+
+<ResponseField name="Added" type="List<string>">
+  Paths of files that appeared since the last poll.
+</ResponseField>
+<ResponseField name="Changed" type="List<string>">
+  Paths of files whose size changed since the last poll.
+</ResponseField>
+<ResponseField name="Removed" type="List<string>">
+  Paths of files that disappeared since the last poll.
+</ResponseField>
+
+<Warning>
+  The FTP client passed to a monitor is owned by that monitor. Do not call any methods on it directly while `Active` is `true` — doing so may cause concurrency issues.
+</Warning>
+
+<Tip>
+  Set `WaitForUpload = true` (the default) when monitoring an upload inbox. This prevents your handler from processing files that are still being written to the server.
+</Tip>

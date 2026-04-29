@@ -1,0 +1,321 @@
+---
+title: "Upload and download FTP files with FluentFTP"
+description: "Transfer individual files, batches, streams, and byte arrays between local disk and an FTP server using FluentFTP's high-level API."
+---
+
+FluentFTP provides a high-level transfer API that handles connection management, directory creation, conflict resolution, and post-transfer verification in a single call. You can transfer files from disk, in-memory streams, or raw byte arrays, and the same methods are available in both synchronous and async forms.
+
+## Upload a file
+
+`UploadFile` transfers a local file to a remote path and returns an `FtpStatus` indicating whether the transfer succeeded, was skipped, or failed.
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var ftp = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        ftp.Connect();
+
+        // Upload to an existing remote directory
+        ftp.UploadFile(@"D:\files\README.md", "/public_html/temp/README.md");
+
+        // Create the remote directory if it does not exist
+        ftp.UploadFile(@"D:\files\README.md", "/public_html/temp/README.md",
+            FtpRemoteExists.Overwrite, createRemoteDir: true);
+
+        // Create the directory and verify the file after upload
+        ftp.UploadFile(@"D:\files\README.md", "/public_html/temp/README.md",
+            FtpRemoteExists.Overwrite, true, FtpVerify.Retry);
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var ftp = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        await ftp.Connect(token);
+
+        // Upload to an existing remote directory
+        await ftp.UploadFile(@"D:\files\README.md", "/public_html/temp/README.md",
+            token: token);
+
+        // Create the remote directory if it does not exist
+        await ftp.UploadFile(@"D:\files\README.md", "/public_html/temp/README.md",
+            FtpRemoteExists.Overwrite, true, token: token);
+
+        // Create the directory and verify the file after upload
+        await ftp.UploadFile(@"D:\files\README.md", "/public_html/temp/README.md",
+            FtpRemoteExists.Overwrite, true, FtpVerify.Retry, token: token);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Upload multiple files
+
+`UploadFiles` accepts an `IEnumerable<string>` of local paths and transfers them all to a single remote directory.
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var ftp = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        ftp.Connect();
+
+        ftp.UploadFiles(
+            new[] {
+                @"D:\Drivers\test\file0.exe",
+                @"D:\Drivers\test\file1.exe",
+                @"D:\Drivers\test\file2.exe",
+            },
+            "/public_html/temp/", FtpRemoteExists.Skip);
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var ftp = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        await ftp.Connect(token);
+
+        await ftp.UploadFiles(
+            new[] {
+                @"D:\Drivers\test\file0.exe",
+                @"D:\Drivers\test\file1.exe",
+                @"D:\Drivers\test\file2.exe",
+            },
+            "/public_html/temp/", FtpRemoteExists.Skip, token: token);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Upload from a stream or byte array
+
+When you do not have a file on disk, use `UploadStream` or `UploadBytes` to transfer data directly from memory.
+
+```csharp
+using (var ftp = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+    ftp.Connect();
+
+    // Upload from a stream
+    using (var stream = File.OpenRead(@"D:\files\report.pdf")) {
+        ftp.UploadStream(stream, "/public_html/report.pdf",
+            FtpRemoteExists.Overwrite, createRemoteDir: true);
+    }
+
+    // Upload from a byte array
+    byte[] data = File.ReadAllBytes(@"D:\files\config.json");
+    ftp.UploadBytes(data, "/public_html/config.json",
+        FtpRemoteExists.Overwrite, createRemoteDir: true);
+}
+```
+
+## Download a file
+
+`DownloadFile` saves a remote file to a local path, creating any missing local directories.
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var ftp = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        ftp.Connect();
+
+        // Download and overwrite if the local file already exists
+        ftp.DownloadFile(@"D:\files\README.md", "/public_html/temp/README.md");
+
+        // Download and verify the file after transfer
+        ftp.DownloadFile(@"D:\files\README.md", "/public_html/temp/README.md",
+            FtpLocalExists.Overwrite, FtpVerify.Retry);
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var ftp = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        await ftp.Connect(token);
+
+        // Download and overwrite if the local file already exists
+        await ftp.DownloadFile(@"D:\files\README.md", "/public_html/temp/README.md",
+            token: token);
+
+        // Download and verify the file after transfer
+        await ftp.DownloadFile(@"D:\files\README.md", "/public_html/temp/README.md",
+            FtpLocalExists.Overwrite, FtpVerify.Retry, token: token);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Download multiple files
+
+`DownloadFiles` accepts an `IEnumerable<string>` of remote paths and saves them all to a local directory.
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var ftp = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        ftp.Connect();
+
+        ftp.DownloadFiles(@"D:\Drivers\test\",
+            new[] {
+                "/public_html/temp/file0.exe",
+                "/public_html/temp/file1.exe",
+                "/public_html/temp/file2.exe",
+            }, FtpLocalExists.Skip);
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var ftp = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        await ftp.Connect(token);
+
+        await ftp.DownloadFiles(@"D:\Drivers\test\",
+            new[] {
+                "/public_html/temp/file0.exe",
+                "/public_html/temp/file1.exe",
+                "/public_html/temp/file2.exe",
+            }, FtpLocalExists.Skip, token: token);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Download to a stream or byte array
+
+Use `DownloadStream` or `DownloadBytes` to download directly into memory without writing to disk. Use `DownloadUriBytes` to fetch a remote file using a full FTP URI.
+
+```csharp
+using (var ftp = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+    ftp.Connect();
+
+    // Download into an existing stream
+    using (var outStream = new MemoryStream()) {
+        ftp.DownloadStream(outStream, "/public_html/data.bin");
+    }
+
+    // Download into a byte array
+    ftp.DownloadBytes(out byte[] outBytes, "/public_html/config.json");
+
+    // Download using a full FTP URI
+    ftp.DownloadUriBytes(out byte[] uriBytes, "ftp://127.0.0.1/public_html/file.zip");
+}
+```
+
+## Track progress
+
+Pass an `Action<FtpProgress>` (sync) or `Progress<FtpProgress>` (async) to any upload or download method to receive per-file progress reports.
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var ftp = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        ftp.Connect();
+
+        Action<FtpProgress> progress = delegate (FtpProgress p) {
+            if (p.Progress == 100) {
+                // transfer complete
+            }
+            else {
+                Console.WriteLine($"{p.Progress:F1}%  {p.TransferSpeedToString()}  ETA {p.ETA}");
+            }
+        };
+
+        ftp.UploadFile(@"D:\files\video.mp4", "/public_html/video.mp4",
+            FtpRemoteExists.Overwrite, false, FtpVerify.None, progress);
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var ftp = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        await ftp.Connect(token);
+
+        var progress = new Progress<FtpProgress>(p => {
+            if (p.Progress == 100) {
+                // transfer complete
+            }
+            else {
+                Console.WriteLine($"{p.Progress:F1}%  {p.TransferSpeedToString()}  ETA {p.ETA}");
+            }
+        });
+
+        await ftp.UploadFile(@"D:\files\video.mp4", "/public_html/video.mp4",
+            FtpRemoteExists.Overwrite, false, FtpVerify.None, progress, token);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+`FtpProgress` exposes these properties:
+
+| Property | Type | Description |
+|---|---|---|
+| `Progress` | `double` | Percentage complete (0–100), or -1 if indeterminate |
+| `TransferredBytes` | `long` | Bytes transferred so far |
+| `TransferSpeed` | `double` | Current speed in bytes per second |
+| `ETA` | `TimeSpan` | Estimated time remaining |
+| `LocalPath` | `string` | Absolute local path of the file |
+| `RemotePath` | `string` | Absolute remote path of the file |
+| `FileIndex` | `int` | Index of the current file (batch transfers) |
+| `FileCount` | `int` | Total files in the batch (batch transfers) |
+
+## Handle existing files
+
+### FtpRemoteExists (upload)
+
+Controls what happens when the target file already exists on the server.
+
+| Value | Behaviour |
+|---|---|
+| `NoCheck` | Skip the existence check entirely. Only safe when you are certain the file is absent. |
+| `Skip` | Leave the remote file untouched and skip the transfer. |
+| `Overwrite` | Delete the remote file and re-upload from scratch. |
+| `OverwriteInPlace` | Overwrite in place, preserving remote file permissions. |
+| `Resume` | Append only the missing bytes to resume an interrupted upload. |
+| `AddToEnd` | Append the entire local file to the end of the remote file. |
+| `ResumeNoCheck` | Resume without checking whether the remote file exists. |
+| `AddToEndNoCheck` | Append without checking whether the remote file exists. |
+
+### FtpLocalExists (download)
+
+Controls what happens when the target file already exists on disk.
+
+| Value | Behaviour |
+|---|---|
+| `Overwrite` | Delete the local file and re-download from scratch. |
+| `Resume` | Append only the missing bytes to resume an interrupted download. |
+| `Skip` | Leave the local file untouched and skip the transfer. |
+
+## Verify transfers
+
+`FtpVerify` is a flags enum. Combine values with `|` to compose the desired behaviour.
+
+| Value | Behaviour |
+|---|---|
+| `None` | No verification performed (default). |
+| `Retry` | Re-attempt the transfer up to `Config.RetryAttempts` times if the checksum fails. |
+| `Delete` | Delete the file if the checksum fails after all retries. |
+| `Throw` | Throw an exception if the checksum fails after all retries. |
+| `OnlyVerify` | Verify only; return `false` on mismatch without retrying or deleting. |
+
+<Note>
+Verification requires the FTP server to support at least one hash algorithm. If the server does not support hashing, the verify step is silently skipped.
+</Note>
+
+Configure the number of retry attempts:
+
+```csharp
+ftp.Config.RetryAttempts = 3;
+```
+
+## Throttle transfer speed
+
+Set a rate limit in **kilobytes per second** to cap bandwidth usage. A value of `0` (the default) means unlimited.
+
+```csharp
+ftp.Config.UploadRateLimit = 1024;    // cap uploads at 1 MB/s
+ftp.Config.DownloadRateLimit = 2048;  // cap downloads at 2 MB/s
+```

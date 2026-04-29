@@ -1,0 +1,294 @@
+---
+title: "FluentFTP configuration: all FtpConfig options"
+description: "A complete reference for every FtpConfig property — timeouts, encryption, data connections, transfer behavior, logging, and security."
+---
+
+All connection and transfer settings for FluentFTP live in a single `FtpConfig` object, accessible via `client.Config`. You can set properties before connecting or at any point during the session. Because one `FtpConfig` instance is bound to exactly one client, clone it with `FtpConfig.Clone()` when you need to share a base configuration across multiple clients.
+
+```csharp
+var client = new FtpClient("ftp.example.com");
+client.Config.EncryptionMode = FtpEncryptionMode.Explicit;
+client.Config.ConnectTimeout = 30000;
+client.Config.UploadRateLimit = 1024; // 1 MB/s
+client.Connect();
+```
+
+## Sharing config across multiple clients
+
+`FtpConfig` is bound to one client at a time. To reuse settings, clone it before assigning:
+
+```csharp
+var baseConfig = new FtpConfig {
+    EncryptionMode = FtpEncryptionMode.Explicit,
+    ConnectTimeout = 30000,
+    RetryAttempts = 5,
+};
+
+var client1 = new FtpClient("ftp1.example.com");
+client1.Config = baseConfig.Clone();
+
+var client2 = new FtpClient("ftp2.example.com");
+client2.Config = baseConfig.Clone();
+```
+
+---
+
+## Connection settings
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `ConnectTimeout` | `int` | `0` | Milliseconds to wait for a connection attempt. `0` uses the OS default. |
+| `ReadTimeout` | `int` | `15000` | Milliseconds to wait for data on the control stream (15 s). |
+| `DataConnectionConnectTimeout` | `int` | `15000` | Milliseconds to wait for a data connection to open. |
+| `DataConnectionReadTimeout` | `int` | `15000` | Milliseconds to wait for the server to send data on the data channel. |
+| `InternetProtocolVersions` | `FtpIpVersion` | `ANY` | Which IP versions to try. Set to `IPv4` or `IPv6` to restrict. |
+| `SocketKeepAlive` | `bool` | `false` | Enables TCP keep-alive on the underlying socket. |
+| `SocketLocalIp` | `IPAddress` | `null` | Bind the local socket to a specific IP address or interface. |
+| `DisconnectWithQuit` | `bool` | `true` | Send `QUIT` on disconnect. Set to `false` to work around buggy server resets. |
+| `SendHost` | `bool` | `false` | Send the `HOST` command immediately after handshake (shared hosting). |
+| `SendHostDomain` | `string` | `null` | Domain to send with `HOST`. If `null`, the client's `Host` value is used. |
+| `PostConnect` | `bool` | `true` | Run the post-connection init sequence (required for some servers such as IBM OS/400). |
+| `CheckCapabilities` | `bool` | `true` | Run `FEAT` after connecting to discover server capabilities. |
+| `SelfConnectMode` | `FtpSelfConnectMode` | `OnConnectionLost` | When the client should attempt to reconnect automatically. |
+
+### Internet protocol versions
+
+```csharp
+// IPv4 only
+client.Config.InternetProtocolVersions = FtpIpVersion.IPv4;
+
+// IPv6 only
+client.Config.InternetProtocolVersions = FtpIpVersion.IPv6;
+
+// Both (default)
+client.Config.InternetProtocolVersions = FtpIpVersion.ANY;
+```
+
+---
+
+## Encryption
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `EncryptionMode` | `FtpEncryptionMode` | `None` | The type of SSL/TLS to use. |
+| `SslProtocols` | `SslProtocols` | `Tls12` | Which TLS protocol versions are acceptable. |
+| `DataConnectionEncryption` | `bool` | `true` | Encrypt the data channel as well as the control channel. Only applies when `EncryptionMode` is not `None`. |
+| `EncryptAuthenticationOnly` | `bool` | `false` | Send `CCC` after authentication to drop encryption on the control channel. |
+| `SslSessionLength` | `int` | `750` | Reconnect the SSL session after this many transactions to avoid a known SSL issue. Set to `0` to disable. |
+| `ValidateAnyCertificate` | `bool` | `false` | Accept any server certificate without validation. Useful for scripting environments. |
+| `ValidateCertificateRevocation` | `bool` | `false` | Check certificate revocation lists during TLS handshake. See issue #710 before enabling. |
+| `ClientCertificates` | `X509CertificateCollection` | empty | Client certificates used during SSL authentication. |
+
+### Encryption mode values
+
+<AccordionGroup>
+  <Accordion title="FtpEncryptionMode.None">
+    Plain-text FTP with no encryption. Default.
+  </Accordion>
+  <Accordion title="FtpEncryptionMode.Implicit">
+    FTPS encryption is active from the very start of the connection (port 990).
+  </Accordion>
+  <Accordion title="FtpEncryptionMode.Explicit">
+    The connection starts unencrypted and TLS is negotiated immediately after the server greeting using the `AUTH TLS` command.
+  </Accordion>
+  <Accordion title="FtpEncryptionMode.Auto">
+    Tries FTPS; falls back to plain FTP if the server does not support it.
+  </Accordion>
+</AccordionGroup>
+
+```csharp
+client.Config.EncryptionMode = FtpEncryptionMode.Explicit;
+client.Config.SslProtocols = SslProtocols.Tls12;
+client.Config.ValidateAnyCertificate = true; // PowerShell / quick scripts only
+```
+
+---
+
+## Data connections
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `DataConnectionType` | `FtpDataConnectionType` | `AutoPassive` | How data connections are opened. |
+| `ActivePorts` | `IEnumerable<int>` | `null` | Ports to use for active (PORT/EPRT) connections. |
+| `PassiveBlockedPorts` | `IEnumerable<int>` | `null` | Ports to skip when negotiating passive connections. |
+| `PassiveMaxAttempts` | `int` | `100` | Maximum passive connection attempts when `PassiveBlockedPorts` is set. |
+| `AddressResolver` | `Func<string>` | `null` | Returns the public IP to advertise for active connections (useful behind NAT). |
+
+### Data connection type values
+
+| Value | Description |
+|---|---|
+| `AutoPassive` | Try EPSV first, fall back to PASV. **Default.** |
+| `AutoActive` | Try EPRT first, fall back to PORT. |
+| `PASV` | Passive mode. Server dictates the IP; may not work behind NAT. |
+| `EPSV` | Extended passive mode. Uses the control connection IP. Supports IPv4 and IPv6. |
+| `PORT` | Active mode. Requires firewall exceptions on the client. |
+| `EPRT` | Extended active mode. Uses the server-observed client IP. Supports IPv4 and IPv6. |
+| `PassiveExtended` / `PASVEX` | PASV but ignores the server-supplied IP; connects to the control IP instead. |
+| `PassiveAllowUnroutable` / `PASVUSE` | PASV but uses the server-supplied IP even when it is a private address. |
+
+```csharp
+// Standard explicit passive
+client.Config.DataConnectionType = FtpDataConnectionType.PASV;
+
+// Block certain ports on a passive connection
+client.Config.PassiveBlockedPorts = new[] { 50000, 50001, 50002 };
+
+// Provide a public IP for active connections behind NAT
+client.Config.AddressResolver = () => "203.0.113.10";
+```
+
+---
+
+## Reliability
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `StaleDataCheck` | `bool` | `true` | Check for unexpected data on the socket before sending a command (prevents sync errors). |
+| `Noop` | `bool` | `false` | Master switch for the NOOP keepalive daemon. |
+| `NoopInterval` | `int` | `270000` | Milliseconds of inactivity before a NOOP is sent. Minimum 1000 ms. Default is 4 min 30 s, beating the common 5-minute server timeout. |
+| `NoopInactiveCommands` | `List<string>` | `NOOP, PWD, TYPE I, TYPE A` | Commands sent on the control connection while no transfer is in progress. |
+| `NoopActiveCommands` | `List<string>` | `NOOP` | Commands sent while a transfer is in progress. |
+| `NoopTestConnectivity` | `bool` | `false` | Precede every control-connection command with a NOOP to verify the connection is still alive. |
+
+```csharp
+// Enable NOOP keepalive every 3 minutes
+client.Config.Noop = true;
+client.Config.NoopInterval = 180000;
+```
+
+<Note>
+  Some servers implement a "no-files-transferred" timeout that NOOPs cannot defeat. In that case you need to schedule occasional small file transfers to keep the session alive.
+</Note>
+
+---
+
+## Performance
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `UploadRateLimit` | `uint` | `0` | Upload speed cap in kbytes/s. `0` = unlimited. |
+| `DownloadRateLimit` | `uint` | `0` | Download speed cap in kbytes/s. `0` = unlimited. |
+| `DownloadZeroByteFiles` | `bool` | `true` | Whether to create local files for zero-byte remote files. |
+| `BulkListing` | `bool` | `true` | Read directory listings in multi-line chunks instead of line-by-line. |
+| `BulkListingLength` | `int` | `128` | Byte chunk size when `BulkListing` is enabled. |
+
+```csharp
+// Cap upload to 512 KB/s, download to 2 MB/s
+client.Config.UploadRateLimit = 512;
+client.Config.DownloadRateLimit = 2048;
+```
+
+---
+
+## Transfer
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `TransferChunkSize` | `int` | `65536` | Bytes sent in a single FTP chunk during upload/download (64 KB). |
+| `LocalFileBufferSize` | `int` | `4096` | Buffer size for reading/writing local files. |
+| `LocalFileShareOption` | `FileShare` | `FileShare.Read` | FileShare mode when opening local files for upload. |
+| `RetryAttempts` | `int` | `3` | Retry count on verification failure during upload or download. Minimum 1. |
+| `VerifyMethod` | `FtpVerifyMethod` | `Checksum` | Which verification types to apply after a transfer. |
+| `UploadDataType` | `FtpDataType` | `Binary` | Transfer mode for uploads via the high-level API. |
+| `DownloadDataType` | `FtpDataType` | `Binary` | Transfer mode for downloads via the high-level API. |
+| `UploadDirectoryDeleteExcluded` | `bool` | `true` | In mirror mode, delete server files that are excluded from the local source. |
+| `DownloadDirectoryDeleteExcluded` | `bool` | `true` | In mirror mode, delete local files that are excluded from the server. |
+| `FXPDataType` | `FtpDataType` | `Binary` | Transfer mode for FXP server-to-server transfers. |
+| `FXPProgressInterval` | `int` | `1000` | Milliseconds between progress reports during an FXP transfer. |
+
+```csharp
+// ASCII mode, smaller chunks, 5 retry attempts
+client.Config.UploadDataType = FtpDataType.ASCII;
+client.Config.TransferChunkSize = 32768;
+client.Config.RetryAttempts = 5;
+```
+
+---
+
+## Logging
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `LogToConsole` | `bool` | `false` | Log all FTP commands and responses to the console. |
+| `LogHost` | `bool` | `false` | Include the server host in log output (masked by default). |
+| `LogUserName` | `bool` | `false` | Include the FTP username in log output (masked by default). |
+| `LogPassword` | `bool` | `false` | Include the FTP password in log output (masked by default). |
+| `LogDurations` | `bool` | `true` | Append command execution time to each log entry. |
+
+<Warning>
+  Setting `LogPassword` to `true` will write credentials to your log output in plain text. Only enable this for local debugging and never in production.
+</Warning>
+
+```csharp
+client.Config.LogToConsole = true;
+client.Config.LogHost = true;
+client.Config.LogUserName = true;
+client.Config.LogDurations = true;
+```
+
+---
+
+## Directory navigation
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `Navigate` | `FtpNavigate` | `Manual` | Controls how FluentFTP manages the server working directory. `Manual` gives you full control; auto modes let the library manage CWD. |
+| `ListingDataType` | `FtpDataType` | `Binary` | Whether directory listings are fetched in Binary or ASCII mode. |
+| `ListingParser` | `FtpParser` | `Auto` | The listing parser to use. Auto-detected on connect; override after connecting. |
+| `ListingCulture` | `CultureInfo` | `InvariantCulture` | Culture used when parsing file listing timestamps. |
+| `ListingCustomParser` | `CustomParser` | `null` | Delegate for a fully custom listing parser. Setting this automatically switches `ListingParser` to `Custom`. |
+
+---
+
+## Timestamps
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `TimeConversion` | `FtpDate` | `ServerTime` | How timestamps from the server are reported: `ServerTime`, `LocalTime`, or `UTC`. |
+| `ServerTimeZone` | `TimeZoneInfo` | `TimeZoneInfo.Utc` | The timezone the FTP server uses. |
+| `ClientTimeZone` | `TimeZoneInfo` | `TimeZoneInfo.Local` | The timezone of your client machine. |
+
+```csharp
+// Convert all timestamps to UTC
+client.Config.TimeConversion = FtpDate.UTC;
+
+// On .NET 5+, set timezones cross-platform
+client.Config.SetServerTimeZone("Tokyo Standard Time", "Asia/Tokyo");
+client.Config.SetClientTimeZone("Pacific Standard Time", "America/Los_Angeles");
+```
+
+---
+
+## Security
+
+These options are enabled by default to protect against common FTP injection attacks. Disable them only if you have a specific need.
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `SanitizeControlChars` | `bool` | `true` | Strip ASCII control characters from file paths to prevent command injection. |
+| `SanitizeMultiline` | `bool` | `true` | Retain only the first line of any multi-line path to prevent rogue command payloads. |
+| `SanitizeUnicodeSpoofing` | `bool` | `true` | Remove Unicode control characters to prevent spoofing attacks. |
+| `SanitizeUrlEncoding` | `bool` | `true` | URL-decode paths before use to prevent URL-encoded injection. |
+| `SanitizeTraversal` | `bool` | `true` | Remove directory traversal sequences (`../../`) from paths. |
+
+<Warning>
+  Disabling any of the sanitize properties weakens the security of your application. See the FluentFTP Security wiki page before making changes.
+</Warning>
+
+---
+
+## Custom stream
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `CustomStream` | `Type` | `null` | A custom stream handler type, e.g. for integrating with `FluentFTP.GnuTLS`. |
+| `CustomStreamConfig` | `IFtpStreamConfig` | `null` | Configuration object passed to the custom stream handler. |
+
+---
+
+## Miscellaneous
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `PreserveTrailingSlashCmdList` | `List<string>` | `null` | Commands that should always include a trailing slash on their path argument. |

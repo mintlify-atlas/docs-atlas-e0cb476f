@@ -1,0 +1,152 @@
+---
+title: "FtpListItem — file and directory entry properties"
+description: "API reference for FtpListItem, which represents a file, directory, or symlink returned by GetListing and GetObjectInfo in FluentFTP."
+---
+
+`FtpListItem` represents a single file system entry — a file, directory, or symbolic link — returned by `GetListing()` and `GetObjectInfo()`. FluentFTP constructs these objects automatically by parsing the raw listing lines from the server; you rarely need to instantiate them yourself.
+
+```csharp
+var items = client.GetListing("/data");
+
+foreach (var item in items)
+{
+    if (item.Type == FtpObjectType.File)
+    {
+        Console.WriteLine($"File: {item.FullName} ({item.Size} bytes) " +
+                          $"modified {item.Modified:yyyy-MM-dd}");
+    }
+    else if (item.Type == FtpObjectType.Directory)
+    {
+        Console.WriteLine($"Dir:  {item.FullName}");
+    }
+    else if (item.Type == FtpObjectType.Link)
+    {
+        Console.WriteLine($"Link: {item.FullName} -> {item.LinkTarget}");
+    }
+}
+```
+
+---
+
+## Properties
+
+<ResponseField name="Type" type="FtpObjectType">
+  Whether this entry is a `File`, `Directory`, or `Link` (symbolic link). See [FtpObjectType](/api/enums#ftpobjecttype).
+</ResponseField>
+
+<ResponseField name="SubType" type="FtpObjectSubType">
+  A more granular sub-classification of the object type. Populated by certain server parsers.
+</ResponseField>
+
+<ResponseField name="Name" type="string">
+  The file or directory name without any path prefix. Derived from `FullName` if not set explicitly.
+</ResponseField>
+
+<ResponseField name="FullName" type="string">
+  The full absolute path of this entry on the server (e.g. `/uploads/report.pdf`).
+</ResponseField>
+
+<ResponseField name="Size" type="long">
+  File size in bytes. `-1` when the size is unknown or when the entry is a directory.
+</ResponseField>
+
+<ResponseField name="Modified" type="DateTime">
+  The last-write timestamp **after** any timezone conversion configured in `FtpConfig.TimeConversion`. `DateTime.MinValue` when not available.
+</ResponseField>
+
+<ResponseField name="Created" type="DateTime">
+  The creation timestamp after timezone conversion. `DateTime.MinValue` when not available. Only populated by servers that support the MLST/MLSD commands.
+</ResponseField>
+
+<ResponseField name="RawModified" type="DateTime">
+  The last-write timestamp exactly as the server reported it, **before** any timezone conversion.
+</ResponseField>
+
+<ResponseField name="RawCreated" type="DateTime">
+  The creation timestamp exactly as the server reported it.
+</ResponseField>
+
+<ResponseField name="OwnerPermissions" type="FtpPermission">
+  UNIX-style permission flags for the file owner: `None`, `Execute`, `Write`, `Read`. See [FtpPermission](/api/enums#ftppermission). Only populated on UNIX servers.
+</ResponseField>
+
+<ResponseField name="GroupPermissions" type="FtpPermission">
+  UNIX-style permission flags for the owning group.
+</ResponseField>
+
+<ResponseField name="OthersPermissions" type="FtpPermission">
+  UNIX-style permission flags for all other users.
+</ResponseField>
+
+<ResponseField name="SpecialPermissions" type="FtpSpecialPermissions">
+  Special UNIX permission bits: Sticky, SUID, and SGID.
+</ResponseField>
+
+<ResponseField name="Chmod" type="int">
+  Numeric CHMOD value (e.g. `755`). Derived from the three `*Permissions` fields.
+</ResponseField>
+
+<ResponseField name="RawPermissions" type="string">
+  The raw permission string from the listing (e.g. `"-rwxr-xr-x"`). Use this as a fallback if the structured permission fields are blank.
+</ResponseField>
+
+<ResponseField name="RawGroup" type="string">
+  The raw group name string from the listing. Only available on UNIX servers.
+</ResponseField>
+
+<ResponseField name="RawOwner" type="string">
+  The raw owner name string from the listing. Only available on UNIX servers.
+</ResponseField>
+
+<ResponseField name="LinkTarget" type="string">
+  The path that a symbolic link points to. Only populated when `Type == FtpObjectType.Link`.
+</ResponseField>
+
+<ResponseField name="LinkCount" type="int">
+  The number of hard links pointing to this file. Only supplied by UNIX servers.
+</ResponseField>
+
+<ResponseField name="LinkObject" type="FtpListItem">
+  When `Type == FtpObjectType.Link`, this is the resolved `FtpListItem` that `LinkTarget` points to (if the target was also listed).
+</ResponseField>
+
+<ResponseField name="Input" type="string">
+  The raw listing line that was parsed to produce this object. Useful for diagnosing parsing issues.
+</ResponseField>
+
+---
+
+## Methods
+
+<ResponseField name="ToString()" type="string">
+  Returns a human-readable summary of the entry, including type, name, size, and timestamps.
+</ResponseField>
+
+<ResponseField name="ToCode()" type="string">
+  Returns a valid C# expression that reconstructs this `FtpListItem` object. Useful for generating test fixtures.
+</ResponseField>
+
+---
+
+## Usage example
+
+```csharp
+// Download every .csv file in a directory that is larger than 1 KB
+var items = client.GetListing("/reports", FtpListOption.Size);
+
+foreach (var item in items)
+{
+    if (item.Type == FtpObjectType.File
+        && item.Name.EndsWith(".csv")
+        && item.Size > 1024)
+    {
+        client.DownloadFile(
+            $@"C:\Reports\{item.Name}",
+            item.FullName);
+    }
+}
+```
+
+<Note>
+  The `Modified` and `Created` timestamps may be `DateTime.MinValue` for servers that do not report them. Always check before using these values.
+</Note>

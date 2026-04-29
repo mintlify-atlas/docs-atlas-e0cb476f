@@ -1,0 +1,185 @@
+---
+title: "Secure FTP connections with FTPS, TLS, and SSL"
+description: "Configure FTPS with explicit or implicit TLS, validate server certificates, add client certificates, and handle legacy servers that require older cipher suites."
+---
+
+FTPS (FTP Secure) is FTP with Transport Layer Security (TLS) applied to the control and data channels. It is distinct from SFTP, which is an entirely different protocol. FluentFTP supports two FTPS modes: **explicit**, where the connection starts in plain text and is upgraded to TLS with an `AUTH TLS` command, and **implicit**, where TLS is active from the very first byte on a dedicated port (typically 990). Explicit FTPS on port 21 is the most widely supported option today.
+
+## Encryption mode
+
+Set `client.Config.EncryptionMode` to one of the `FtpEncryptionMode` values before calling `Connect()`.
+
+| Value | Behaviour |
+|---|---|
+| `FtpEncryptionMode.None` | Plain unencrypted FTP (default). |
+| `FtpEncryptionMode.Explicit` | Starts plain, upgrades to TLS immediately via `AUTH TLS`. Port 21. |
+| `FtpEncryptionMode.Implicit` | TLS from the first byte. Port 990. |
+| `FtpEncryptionMode.Auto` | Tries `AUTH TLS`; falls back to plain FTP if the server does not support it. |
+
+## Explicit FTPS (most common)
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var conn = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        conn.Config.EncryptionMode = FtpEncryptionMode.Explicit;
+        conn.Config.ValidateAnyCertificate = true;
+        conn.Connect();
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var conn = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        conn.Config.EncryptionMode = FtpEncryptionMode.Explicit;
+        conn.Config.ValidateAnyCertificate = true;
+        await conn.Connect(token);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+<Warning>
+  Setting `ValidateAnyCertificate = true` disables certificate validation entirely. Any certificate — including expired or self-signed ones — will be accepted. Only use this for local development or internal test servers, never in production.
+</Warning>
+
+## Implicit FTPS
+
+Implicit FTPS uses port 990 by default. Set the port explicitly if your server uses a non-standard port.
+
+```csharp
+using (var conn = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+    conn.Port = 990;
+    conn.Config.EncryptionMode = FtpEncryptionMode.Implicit;
+    conn.Config.ValidateAnyCertificate = true;
+    conn.Connect();
+}
+```
+
+## Certificate validation
+
+For production use, validate the server certificate with the `ValidateCertificate` event instead of accepting everything blindly.
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var conn = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        conn.Config.EncryptionMode = FtpEncryptionMode.Explicit;
+        conn.ValidateCertificate += new FtpSslValidation(OnValidateCertificate);
+        conn.Connect();
+    }
+
+    private static void OnValidateCertificate(BaseFtpClient control, FtpSslValidationEventArgs e) {
+        if (e.PolicyErrors != System.Net.Security.SslPolicyErrors.None) {
+            // Certificate has errors — inspect e.Certificate and decide
+            // e.Accept = true;  // uncomment only if you intend to allow it
+        }
+        else {
+            e.Accept = true;
+        }
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var conn = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        conn.Config.EncryptionMode = FtpEncryptionMode.Explicit;
+        conn.ValidateCertificate += new FtpSslValidation(OnValidateCertificate);
+        await conn.Connect(token);
+    }
+
+    private static void OnValidateCertificate(BaseFtpClient control, FtpSslValidationEventArgs e) {
+        if (e.PolicyErrors != System.Net.Security.SslPolicyErrors.None) {
+            // e.Accept = true;
+        }
+        else {
+            e.Accept = true;
+        }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+  The `ValidateCertificate` event fires once per SSL handshake. Set `e.Accept = true` inside the handler to allow the connection to proceed, or leave it as `false` (the default) to reject it.
+</Note>
+
+## SSL protocol version
+
+`Config.SslProtocols` controls which TLS versions are offered during the handshake. On .NET 7 and later the default is `Tls12`; on earlier targets it includes `Tls11` and `Tls` as well.
+
+```csharp
+using System.Security.Authentication;
+
+conn.Config.SslProtocols = SslProtocols.Tls12;
+```
+
+## Legacy servers with RSA cipher suites
+
+Some older FTPS servers on Linux only accept RSA key-exchange cipher suites (for example `TLS_RSA_WITH_AES_256_GCM_SHA384`). .NET on Linux does not offer these by default. You can override the cipher suite policy on .NET 5+ using the `ConfigureAuthentication` event.
+
+```csharp
+#if NET5_0_OR_GREATER
+using System.Net.Security;
+using System.Security.Authentication;
+#endif
+
+using (var conn = new FtpClient("localhost", "username", "password")) {
+    conn.Config.EncryptionMode = FtpEncryptionMode.Explicit;
+
+#if NET5_0_OR_GREATER
+    conn.ConfigureAuthentication += (client, e) => {
+        e.Options.CipherSuitesPolicy = new CipherSuitesPolicy(new[] {
+            TlsCipherSuite.TLS_RSA_WITH_AES_256_GCM_SHA384,
+            TlsCipherSuite.TLS_RSA_WITH_AES_128_GCM_SHA256,
+            TlsCipherSuite.TLS_RSA_WITH_AES_256_CBC_SHA256,
+            TlsCipherSuite.TLS_RSA_WITH_AES_128_CBC_SHA256,
+            TlsCipherSuite.TLS_RSA_WITH_AES_256_CBC_SHA,
+            TlsCipherSuite.TLS_RSA_WITH_AES_128_CBC_SHA,
+        });
+    };
+#endif
+
+    conn.Connect();
+}
+```
+
+<Warning>
+  RSA key-exchange cipher suites provide no forward secrecy. Enable them only when connecting to legacy servers that cannot be upgraded.
+</Warning>
+
+## TLS 1.3 support with FluentFTP.GnuTLS
+
+The built-in .NET `SslStream` does not support TLS 1.3 session resumption, which FluentFTP requires for reliable reconnects. The **FluentFTP.GnuTLS** NuGet package replaces the internal SSL stream with a GnuTLS implementation that supports TLS 1.3.
+
+Install the package:
+
+```bash
+dotnet add package FluentFTP.GnuTLS
+```
+
+Then configure the client to use it before connecting:
+
+```csharp
+using FluentFTP.GnuTLS;
+
+conn.Config.CustomStream = typeof(GnuTlsStream);
+conn.Config.CustomStreamConfig = new GnuConfig();
+conn.Connect();
+```
+
+## SSL/TLS config reference
+
+| Property | Default | Description |
+|---|---|---|
+| `Config.EncryptionMode` | `None` | Encryption mode: `None`, `Explicit`, `Implicit`, or `Auto`. |
+| `Config.SslProtocols` | `Tls12` (.NET 7+) | TLS protocol versions to offer during the handshake. |
+| `Config.ValidateAnyCertificate` | `false` | Accept any certificate without invoking `ValidateCertificate`. |
+| `Config.ValidateCertificateRevocation` | `false` | Check the certificate revocation list (CRL) during validation. |
+| `Config.DataConnectionEncryption` | `true` | Encrypt data channel transfers when FTPS is active. |
+| `Config.SslSessionLength` | `750` | Reconnect after this many SSL transactions to avoid a known SSL session-limit issue. |
+| `Config.EncryptAuthenticationOnly` | `false` | Use the `CCC` command to drop encryption after login, leaving only auth encrypted. |
+| `Config.CustomStream` | `null` | Override the SSL stream type (e.g., for GnuTLS). |
+| `Config.CustomStreamConfig` | `null` | Configuration object passed to the custom stream. |

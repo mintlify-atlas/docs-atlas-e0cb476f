@@ -1,0 +1,206 @@
+---
+title: "Verify FTP file transfers with checksums and hashing"
+description: "Use FluentFTP's hashing and comparison APIs to verify that uploaded and downloaded files match their source using server-side checksums."
+---
+
+After transferring a file it is good practice to confirm that no bytes were corrupted in transit. FluentFTP provides two complementary tools: `GetChecksum` retrieves a server-computed hash for a remote file, and `CompareFile` performs a full equality check between a local and a remote file. Both can be combined with `FtpVerify` to make the high-level transfer methods re-try or throw on a mismatch.
+
+## Get a checksum
+
+`GetChecksum` asks the FTP server to compute a hash of a remote file. Pass `FtpHashAlgorithm.NONE` (or omit the argument) to let FluentFTP pick the best algorithm the server supports.
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var conn = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        conn.Connect();
+
+        // Automatically use the best supported algorithm
+        FtpHash hash = conn.GetChecksum("/path/to/remote/file");
+
+        if (hash.IsValid) {
+            if (hash.Verify("/some/local/file")) {
+                Console.WriteLine("Checksums match — transfer is intact.");
+            }
+            else {
+                Console.WriteLine("Checksum mismatch — file may be corrupt.");
+            }
+        }
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var conn = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        await conn.Connect(token);
+
+        // Request a specific algorithm
+        FtpHash hash = await conn.GetChecksum(
+            "/path/to/remote/file", FtpHashAlgorithm.SHA256, token);
+
+        if (hash.IsValid) {
+            if (hash.Verify("/some/local/file")) {
+                Console.WriteLine("Checksums match — transfer is intact.");
+            }
+        }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+`GetChecksum` automatically selects the first algorithm the server advertises when you pass `FtpHashAlgorithm.NONE`. Use this overload in preference to the algorithm-specific methods (`GetMD5`, `GetSHA256`, etc.) where possible.
+</Note>
+
+## FtpHash properties
+
+`GetChecksum` returns an `FtpHash` object with three members:
+
+| Property / Method | Type | Description |
+|---|---|---|
+| `IsValid` | `bool` | `true` when the server returned a usable hash value |
+| `Algorithm` | `FtpHashAlgorithm` | The algorithm used to compute the hash |
+| `Value` | `string` | The hex-encoded hash string returned by the server |
+| `Verify(string file)` | `bool` | Recomputes the hash of a local file and returns `true` if it matches `Value` |
+| `Verify(Stream stream)` | `bool` | Same, but accepts a `Stream` instead of a file path |
+
+Always check `hash.IsValid` before calling `Verify`. When the server does not support hashing, `IsValid` is `false` and `Value` is empty.
+
+## Hash algorithms
+
+`FtpHashAlgorithm` is a flags enum. Servers typically support a subset of these values.
+
+| Value | Algorithm |
+|---|---|
+| `NONE` | Auto-select the best supported algorithm |
+| `SHA1` | SHA-1 |
+| `SHA256` | SHA-256 |
+| `SHA512` | SHA-512 |
+| `MD5` | MD5 |
+| `CRC` | CRC-32 |
+
+<Note>
+`FtpHash.Verify` does not support CRC-32 verification via the `Verify(string)` or `Verify(Stream)` methods because there is no built-in CRC implementation in the .NET framework. Calling `Verify` on a CRC hash throws `NotImplementedException`.
+</Note>
+
+## Compare a local and remote file
+
+`CompareFile` checks whether a local file and a remote file are equal. It returns an `FtpCompareResult` enum value.
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var conn = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        conn.Connect();
+
+        // Auto mode: compare file size and checksum
+        FtpCompareResult result = conn.CompareFile(
+            @"D:\files\README.md",
+            "/public_html/README.md",
+            FtpCompareOption.Auto);
+
+        if (result == FtpCompareResult.Equal) {
+            Console.WriteLine("Files are identical.");
+        }
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var conn = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        await conn.Connect(token);
+
+        FtpCompareResult result = await conn.CompareFile(
+            @"D:\files\README.md",
+            "/public_html/README.md",
+            FtpCompareOption.Auto,
+            token);
+
+        switch (result) {
+            case FtpCompareResult.Equal:
+                Console.WriteLine("Files are identical.");
+                break;
+            case FtpCompareResult.NotEqual:
+                Console.WriteLine("Files differ.");
+                break;
+            case FtpCompareResult.FileNotExisting:
+                Console.WriteLine("One or both files do not exist.");
+                break;
+            case FtpCompareResult.ChecksumNotSupported:
+                Console.WriteLine("Server does not support checksum verification.");
+                break;
+        }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+### FtpCompareOption
+
+| Value | What is compared |
+|---|---|
+| `Auto` | File size **and** checksum (first supported algorithm). Both must match. |
+| `Size` | File size only. |
+| `DateModified` | Last-modified timestamp only. |
+| `Checksum` | Checksum only (first supported algorithm). |
+
+Combine flags with `|` to compare multiple attributes simultaneously:
+
+```csharp
+var result = conn.CompareFile(
+    localPath, remotePath,
+    FtpCompareOption.Size | FtpCompareOption.DateModified);
+```
+
+### FtpCompareResult
+
+| Value | Meaning |
+|---|---|
+| `Equal` | Local and remote files match on every checked attribute. |
+| `NotEqual` | At least one attribute differs. |
+| `FileNotExisting` | The local or remote file does not exist. |
+| `ChecksumNotSupported` | Checksum comparison was requested but the server has no supported hash algorithm. |
+
+## Automatic verification in transfers
+
+The easiest way to verify uploads and downloads is to pass an `FtpVerify` value to `UploadFile` or `DownloadFile`. FluentFTP runs `GetChecksum` internally after the transfer and takes the action you specify if the hashes do not match.
+
+```csharp
+using (var ftp = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+    ftp.Connect();
+
+    // Retry up to Config.RetryAttempts times if the checksum fails
+    ftp.UploadFile(@"D:\files\README.md", "/public_html/README.md",
+        FtpRemoteExists.Overwrite, true, FtpVerify.Retry);
+
+    // Retry, then throw an exception if all retries fail
+    ftp.UploadFile(@"D:\files\README.md", "/public_html/README.md",
+        FtpRemoteExists.Overwrite, true, FtpVerify.Retry | FtpVerify.Throw);
+
+    // Retry, delete the remote file on final failure, then throw
+    ftp.DownloadFile(@"D:\files\README.md", "/public_html/README.md",
+        FtpLocalExists.Overwrite, FtpVerify.Retry | FtpVerify.Delete | FtpVerify.Throw);
+}
+```
+
+Set the number of retry attempts in the client configuration:
+
+```csharp
+ftp.Config.RetryAttempts = 3;
+```
+
+`FtpVerify` is a flags enum:
+
+| Value | Behaviour |
+|---|---|
+| `None` | No verification (default). |
+| `Retry` | Re-attempt the transfer up to `Config.RetryAttempts` times on mismatch. |
+| `Delete` | Delete the transferred file if the final checksum check fails. |
+| `Throw` | Throw an exception if the final checksum check fails. |
+| `OnlyVerify` | Verify only; return `false` on mismatch without retrying or deleting. |
+
+<Tip>
+`FtpVerify.Retry` alone is sufficient for most use cases. Combine it with `FtpVerify.Throw` when you need the calling code to handle the failure explicitly.
+</Tip>

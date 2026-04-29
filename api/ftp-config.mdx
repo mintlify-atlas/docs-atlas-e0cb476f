@@ -1,0 +1,335 @@
+---
+title: "FtpConfig — all FluentFTP configuration properties"
+description: "Complete reference for every FtpConfig property — timeouts, encryption modes, data connection types, transfer settings, logging, and security options."
+---
+
+All behavioural settings for an `FtpClient` or `AsyncFtpClient` instance live in a single `FtpConfig` object exposed through the `Config` property. Changing a property after connecting takes effect on the next command unless noted otherwise. One `FtpConfig` instance is bound to one client at a time; call `Config.Clone()` to reuse settings across multiple clients.
+
+```csharp
+var client = new FtpClient("ftp.example.com");
+client.Config.EncryptionMode = FtpEncryptionMode.Explicit;
+client.Config.SslProtocols = SslProtocols.Tls12;
+client.Config.DataConnectionType = FtpDataConnectionType.EPSV;
+client.Config.RetryAttempts = 5;
+client.Connect();
+```
+
+---
+
+## Logging
+
+<ResponseField name="LogToConsole" type="bool" default="false">
+  When `true`, all log messages are written to `Console`. Useful during development and testing.
+</ResponseField>
+
+<ResponseField name="LogHost" type="bool" default="false">
+  When `true`, the server hostname / IP is included in log output. Set to `false` to mask it in production logs.
+</ResponseField>
+
+<ResponseField name="LogUserName" type="bool" default="false">
+  When `true`, the FTP username is shown in log output.
+</ResponseField>
+
+<ResponseField name="LogPassword" type="bool" default="false">
+  When `true`, the FTP password is shown in log output. Keep `false` in production.
+</ResponseField>
+
+<ResponseField name="LogDurations" type="bool" default="true">
+  When `true`, the elapsed time of each command is appended to log output.
+</ResponseField>
+
+---
+
+## Connection
+
+<ResponseField name="InternetProtocolVersions" type="FtpIpVersion" default="FtpIpVersion.ANY">
+  Controls which IP versions (IPv4, IPv6, or both) are tried during name resolution. Set to `FtpIpVersion.IPv4` to force IPv4 only.
+</ResponseField>
+
+<ResponseField name="ConnectTimeout" type="int" default="0">
+  Milliseconds to wait for the TCP connection to be established. `0` uses the OS default timeout.
+</ResponseField>
+
+<ResponseField name="ReadTimeout" type="int" default="15000">
+  Milliseconds to wait for data to arrive on the control connection before timing out.
+</ResponseField>
+
+<ResponseField name="DataConnectionConnectTimeout" type="int" default="15000">
+  Milliseconds to wait for a data connection to be established.
+</ResponseField>
+
+<ResponseField name="DataConnectionReadTimeout" type="int" default="15000">
+  Milliseconds to wait for the server to begin sending data on the data channel.
+</ResponseField>
+
+<ResponseField name="SocketKeepAlive" type="bool" default="false">
+  Enables `SO_KEEPALIVE` on the underlying socket. The value is applied in real time if the connection is already open.
+</ResponseField>
+
+<ResponseField name="StaleDataCheck" type="bool" default="true">
+  Before sending a command, FluentFTP checks whether stale (unrequested) data is waiting on the socket and discards it. This prevents out-of-sync replies from confusing the protocol state machine.
+</ResponseField>
+
+<ResponseField name="DisconnectWithQuit" type="bool" default="true">
+  When `true`, a QUIT command is sent before closing the socket. Set to `false` to work around servers that crash on QUIT.
+</ResponseField>
+
+<ResponseField name="CheckCapabilities" type="bool" default="true">
+  When `true`, FluentFTP issues a FEAT command on connection to discover the server's capabilities. Disable only if your server rejects FEAT.
+</ResponseField>
+
+<ResponseField name="SendHost" type="bool" default="false">
+  When `true`, a HOST command is sent immediately after the handshake. Required by some shared-hosting providers that serve multiple domains from one IP.
+</ResponseField>
+
+<ResponseField name="SendHostDomain" type="string" default="null">
+  The domain sent with the HOST command. If `null`, the `Host` property of the client is used.
+</ResponseField>
+
+<ResponseField name="SocketLocalIp" type="IPAddress" default="null">
+  Binds the local socket to a specific local IP address / network interface. Useful on multi-homed systems.
+</ResponseField>
+
+<ResponseField name="PostConnect" type="bool" default="true">
+  Enables server-specific post-connection initialisation sequences (e.g. the IBM OS/400 init sequence).
+</ResponseField>
+
+<ResponseField name="SelfConnectMode" type="FtpSelfConnectMode" default="OnConnectionLost">
+  Controls automatic reconnection. `OnConnectionLost` reconnects transparently when a dropped connection is detected. `Never` throws an exception instead. `Always` reconnects before every command.
+</ResponseField>
+
+<ResponseField name="PreserveTrailingSlashCmdList" type="List&lt;string&gt;" default="null">
+  A list of FTP commands (e.g. `["CWD"]`) for which a trailing slash should be preserved in the path argument. `null` means normal processing (trailing slashes are stripped except on root `/`).
+</ResponseField>
+
+---
+
+## Encryption (FTPS)
+
+<ResponseField name="EncryptionMode" type="FtpEncryptionMode" default="FtpEncryptionMode.None">
+  The type of FTPS encryption to use. `None` = plain FTP, `Explicit` = AUTH TLS on port 21, `Implicit` = SSL from the start on port 990, `Auto` = try Explicit and fall back to plain.
+</ResponseField>
+
+<ResponseField name="DataConnectionEncryption" type="bool" default="true">
+  When `true`, data-channel transfers are also encrypted. Only meaningful when `EncryptionMode` is not `None`.
+</ResponseField>
+
+<ResponseField name="EncryptAuthenticationOnly" type="bool" default="false">
+  When `true`, FluentFTP sends a CCC command after authentication to drop the control-channel back to plain text. Only the login exchange is encrypted.
+</ResponseField>
+
+<ResponseField name="SslProtocols" type="SslProtocols" default="Tls12 (NET7+) or Tls | Tls11 | Tls12">
+  The TLS protocol versions to negotiate. Override this if your server requires a specific version.
+</ResponseField>
+
+<ResponseField name="SslSessionLength" type="int" default="750">
+  Number of read/write operations before an automatic TLS session renegotiation. Mitigates an SSL fragmentation issue that can occur after many operations. Set to `0` to disable automatic reconnects.
+</ResponseField>
+
+<ResponseField name="ValidateAnyCertificate" type="bool" default="false">
+  When `true`, all server certificates are accepted without validation. Convenient for testing, but **not safe for production**.
+</ResponseField>
+
+<ResponseField name="ValidateCertificateRevocation" type="bool" default="false">
+  When `true`, the certificate revocation list (CRL) is checked during TLS authentication. Can cause memory leaks under some conditions (see issue #710).
+</ResponseField>
+
+<ResponseField name="ClientCertificates" type="X509CertificateCollection" default="empty">
+  Client certificates to present during mutual TLS authentication.
+</ResponseField>
+
+<ResponseField name="CustomStream" type="Type" default="null">
+  Plug in an alternative `FtpSocketStream` subclass, for example `FluentFTP.GnuTLS.GnuTlsStream`.
+</ResponseField>
+
+<ResponseField name="CustomStreamConfig" type="IFtpStreamConfig" default="null">
+  Configuration object for the custom stream class.
+</ResponseField>
+
+---
+
+## Data connections
+
+<ResponseField name="DataConnectionType" type="FtpDataConnectionType" default="AutoPassive">
+  The type of data connection to establish for file transfers. `AutoPassive` tries EPSV then falls back to PASV and is the recommended default. See [FtpDataConnectionType](/api/enums#ftpdataconnectiontype) for all options.
+</ResponseField>
+
+<ResponseField name="ActivePorts" type="IEnumerable&lt;int&gt;" default="null">
+  The set of local ports eligible for active (PORT/EPRT) data connections. Useful when only certain ports are open in a firewall.
+</ResponseField>
+
+<ResponseField name="PassiveBlockedPorts" type="IEnumerable&lt;int&gt;" default="null">
+  Ports to avoid when making passive (PASV/EPSV) data connections. FluentFTP will retry with a different port if the server offers one in this list.
+</ResponseField>
+
+<ResponseField name="PassiveMaxAttempts" type="int" default="100">
+  Maximum number of passive connection retries when `PassiveBlockedPorts` is set.
+</ResponseField>
+
+<ResponseField name="AddressResolver" type="Func&lt;string&gt;" default="null">
+  Callback that returns the public IP address to advertise in PORT/EPRT commands. Needed when the client is behind NAT and the server must connect back to the router's public IP.
+</ResponseField>
+
+---
+
+## Directory navigation
+
+<ResponseField name="Navigate" type="FtpNavigate" default="FtpNavigate.Manual">
+  Controls how FluentFTP manages the working directory. `Manual` gives the caller full control. `Auto` and `SemiAuto` let FluentFTP issue CWD commands automatically when a path requires directory navigation. `Conditional` only navigates when the path contains spaces.
+</ResponseField>
+
+---
+
+## Listing
+
+<ResponseField name="ListingDataType" type="FtpDataType" default="Binary">
+  Transfer mode used when downloading directory listings. `Binary` is faster; `ASCII` may be required by some older servers.
+</ResponseField>
+
+<ResponseField name="ListingParser" type="FtpParser" default="Auto">
+  Which listing parser to use. `Auto` selects the parser that matches the detected server type. Override this **after** `Connect()` if the auto-detected parser produces incorrect results.
+</ResponseField>
+
+<ResponseField name="ListingCulture" type="CultureInfo" default="InvariantCulture">
+  Culture used when parsing date strings in directory listings. Change this if your server returns dates in a locale-specific format.
+</ResponseField>
+
+<ResponseField name="ListingCustomParser" type="CustomParser" default="null">
+  A delegate of type `FtpListItem CustomParser(string line, List<FtpCapability> caps, BaseFtpClient client)` that overrides the built-in parsers entirely. Setting this automatically switches `ListingParser` to `FtpParser.Custom`.
+</ResponseField>
+
+<ResponseField name="BulkListing" type="bool" default="true">
+  When `true`, `GetListing` reads multiple lines at once for better performance. Set to `false` if listings are being parsed incorrectly on your server.
+</ResponseField>
+
+<ResponseField name="BulkListingLength" type="int" default="128">
+  Number of bytes read per chunk when `BulkListing` is `true`.
+</ResponseField>
+
+---
+
+## Timestamps
+
+<ResponseField name="TimeConversion" type="FtpDate" default="ServerTime">
+  How timestamps returned by the server are converted. `ServerTime` returns them as-is. `LocalTime` converts to the local machine timezone. `UTC` converts to UTC. Requires `ServerTimeZone` and `ClientTimeZone` to be set correctly.
+</ResponseField>
+
+<ResponseField name="ServerTimeZone" type="TimeZoneInfo" default="TimeZoneInfo.Utc">
+  The timezone of the FTP server. Used when `TimeConversion` is `LocalTime` or `UTC`.
+</ResponseField>
+
+<ResponseField name="ClientTimeZone" type="TimeZoneInfo" default="TimeZoneInfo.Local">
+  The timezone of the local machine. Used when converting timestamps.
+</ResponseField>
+
+---
+
+## Transfer performance
+
+<ResponseField name="TransferChunkSize" type="int" default="65536">
+  Number of bytes sent or received in a single network write/read during high-level transfers. Increase for faster connections; decrease to reduce memory usage.
+</ResponseField>
+
+<ResponseField name="LocalFileBufferSize" type="int" default="4096">
+  Size of the read/write buffer used when opening local files during upload and download.
+</ResponseField>
+
+<ResponseField name="LocalFileShareOption" type="FileShare" default="FileShare.Read">
+  The `FileShare` flag passed when opening local files for upload. Change to `FileShare.ReadWrite` if you need to upload a file that another process is writing.
+</ResponseField>
+
+<ResponseField name="UploadRateLimit" type="uint" default="0">
+  Upload speed cap in KB/s. `0` means unlimited.
+</ResponseField>
+
+<ResponseField name="DownloadRateLimit" type="uint" default="0">
+  Download speed cap in KB/s. `0` means unlimited.
+</ResponseField>
+
+<ResponseField name="DownloadZeroByteFiles" type="bool" default="true">
+  When `false`, zero-byte remote files are skipped and no local file is created or overwritten.
+</ResponseField>
+
+<ResponseField name="UploadDataType" type="FtpDataType" default="Binary">
+  Transfer mode used by the high-level upload API (`UploadFile`, `UploadDirectory`, etc.).
+</ResponseField>
+
+<ResponseField name="DownloadDataType" type="FtpDataType" default="Binary">
+  Transfer mode used by the high-level download API.
+</ResponseField>
+
+---
+
+## Reliability and verification
+
+<ResponseField name="RetryAttempts" type="int" default="3">
+  Number of retry attempts when a checksum verification fails after an upload or download. Must be 1 or greater.
+</ResponseField>
+
+<ResponseField name="VerifyMethod" type="FtpVerifyMethod" default="FtpVerifyMethod.Checksum">
+  Which verification method(s) the high-level API should use when `FtpVerify` flags are set. Can be combined.
+</ResponseField>
+
+---
+
+## Directory sync
+
+<ResponseField name="UploadDirectoryDeleteExcluded" type="bool" default="true">
+  When `true` and the sync mode is `Mirror`, remote files that are excluded by rules are deleted so the server mirrors the local source exactly. When `false`, excluded files are simply ignored on the server.
+</ResponseField>
+
+<ResponseField name="DownloadDirectoryDeleteExcluded" type="bool" default="true">
+  When `true` and the sync mode is `Mirror`, local files excluded by rules are deleted so the local filesystem mirrors the server exactly.
+</ResponseField>
+
+---
+
+## FXP server-to-server transfers
+
+<ResponseField name="FXPDataType" type="FtpDataType" default="Binary">
+  Transfer mode used for FXP (server-to-server) file transfers.
+</ResponseField>
+
+<ResponseField name="FXPProgressInterval" type="int" default="1000">
+  How often (in milliseconds) progress callbacks are fired during an FXP transfer.
+</ResponseField>
+
+---
+
+## Security
+
+<Warning>
+  Disabling any of the following sanitisation options weakens the security of your application. Only disable them if you fully understand the consequences.
+</Warning>
+
+<ResponseField name="SanitizeControlChars" type="bool" default="true">
+  Strips ASCII control characters from file paths to prevent FTP command-injection attacks.
+</ResponseField>
+
+<ResponseField name="SanitizeMultiline" type="bool" default="true">
+  Keeps only the first line of a multi-line path, blocking payloads that inject rogue commands on subsequent lines. Requires `SanitizeControlChars` to also be enabled.
+</ResponseField>
+
+<ResponseField name="SanitizeUnicodeSpoofing" type="bool" default="true">
+  Removes Unicode control characters from paths to prevent Unicode-spoofing attacks.
+</ResponseField>
+
+<ResponseField name="SanitizeUrlEncoding" type="bool" default="true">
+  URL-decodes file paths before use, preventing URL-encoded injection attacks.
+</ResponseField>
+
+<ResponseField name="SanitizeTraversal" type="bool" default="true">
+  Removes `../` directory-traversal sequences from paths, preventing callers from accessing folders outside the intended scope.
+</ResponseField>
+
+---
+
+## Utility methods
+
+<ResponseField name="Clone()" type="FtpConfig">
+  Returns a deep copy of this `FtpConfig` instance. Use this to share a base configuration across multiple clients without sharing the same object.
+</ResponseField>
+
+<ResponseField name="CopyTo(FtpConfig read, FtpConfig write)" type="static void">
+  Copies all settings from `read` into `write`.
+</ResponseField>

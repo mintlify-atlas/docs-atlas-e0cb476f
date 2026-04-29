@@ -1,0 +1,108 @@
+---
+title: "FtpBaseServer — extend FluentFTP for custom servers"
+description: "FtpBaseServer is the abstract base class for FluentFTP server-specific support. Extend it to add handling for non-standard FTP servers."
+---
+
+FluentFTP automatically detects the type of FTP server it connects to and applies server-specific behaviour — such as custom directory listing parsers, special delete/create commands, and capability assumptions. All of this is implemented via subclasses of `FtpBaseServer`. You can extend this class to add support for any custom or non-standard FTP server.
+
+## Class definition
+
+```csharp
+namespace FluentFTP.Servers {
+    public abstract class FtpBaseServer { ... }
+}
+```
+
+## Virtual methods
+
+Override any of these methods in your subclass. You only need to override what your server requires.
+
+| Method | Returns | Purpose |
+|--------|---------|---------|
+| `ToEnum()` | `FtpServer` | Return the matching `FtpServer` enum value, or `FtpServer.Unknown` |
+| `DetectByWelcome(string message)` | `bool` | Return `true` if this server is identified by the welcome banner |
+| `DetectBySyst(string message)` | `bool` | Return `true` if identified by the SYST response |
+| `RecursiveList()` | `bool` | Return `true` if the server supports `LIST -R` |
+| `DefaultCapabilities()` | `string[]` | Return assumed capabilities when FEAT is not advertised |
+| `GetParser()` | `FtpParser` | Return the default directory listing parser |
+| `DeleteDirectory(...)` | `bool` | Execute server-specific directory deletion; return `true` if handled |
+| `DeleteDirectoryAsync(...)` | `Task<bool>` | Async version of DeleteDirectory |
+| `CreateDirectory(...)` | `bool` | Execute server-specific directory creation; return `true` if handled |
+| `CreateDirectoryAsync(...)` | `Task<bool>` | Async version of CreateDirectory |
+
+## Register a custom handler
+
+After creating your subclass, assign it to the client before connecting:
+
+```csharp
+var client = new FtpClient("ftp.example.com", "user", "pass");
+client.ServerHandler = new MyCustomFtpServer();
+client.Connect();
+```
+
+## Example: minimal detection handler
+
+```csharp
+using FluentFTP.Servers;
+
+public class MyFtpServer : FtpBaseServer {
+
+    public override FtpServer ToEnum() => FtpServer.Unknown;
+
+    public override bool DetectByWelcome(string message) {
+        return message.Contains("MyFTP Server");
+    }
+
+    public override FtpParser GetParser() {
+        return FtpParser.Unix;
+    }
+
+    public override bool RecursiveList() {
+        return true;
+    }
+}
+```
+
+## Example: custom delete command
+
+Some servers expose a non-standard `SITE RMDIR` command for recursive directory deletion:
+
+```csharp
+public class MyFtpServer : FtpBaseServer {
+
+    public override bool DeleteDirectory(FtpClient client, string path,
+        string ftppath, bool deleteContents, FtpListOption options) {
+
+        if (deleteContents) {
+            var reply = client.Execute("SITE RMDIR " + ftppath);
+            if (reply.Success) {
+                return true; // handled — FluentFTP won't do its own deletion
+            }
+        }
+        return false; // fall through to default behaviour
+    }
+}
+```
+
+## Built-in server handlers
+
+FluentFTP ships handlers for 30+ server types, located in `FluentFTP/Servers/Handlers/`:
+
+<CardGroup cols={3}>
+  <Card title="FileZilla Server" icon="server">FileZillaServer</Card>
+  <Card title="ProFTPD" icon="server">ProFtpdServer</Card>
+  <Card title="VsFTPd" icon="server">VsFtpdServer</Card>
+  <Card title="PureFTPd" icon="server">PureFtpdServer</Card>
+  <Card title="Windows IIS" icon="windows">WindowsIISServer</Card>
+  <Card title="Azure FTP" icon="cloud">AzureFtpServer (via domain detection)</Card>
+  <Card title="IBM z/OS" icon="server">IBMzOSFtpServer</Card>
+  <Card title="IBM OS/400" icon="server">IBMOS400FtpServer</Card>
+  <Card title="OpenVMS" icon="server">OpenVmsServer</Card>
+  <Card title="Serv-U" icon="server">ServUServer</Card>
+  <Card title="Apache FTP" icon="server">ApacheFtpServer</Card>
+  <Card title="glFTPd" icon="server">GlFtpdServer</Card>
+</CardGroup>
+
+<Note>
+  When `ServerHandler` is not set manually, FluentFTP automatically selects the appropriate handler during the connection handshake by testing welcome messages and SYST responses.
+</Note>

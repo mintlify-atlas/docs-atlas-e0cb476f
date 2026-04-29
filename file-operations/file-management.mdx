@@ -1,0 +1,320 @@
+---
+title: "Manage files and directories on FTP servers with FluentFTP"
+description: "Create, delete, rename, move, and inspect files and directories on an FTP server using FluentFTP's management, listing, permission, and stream APIs."
+---
+
+FluentFTP exposes a comprehensive set of management methods for working with the remote file system: creating and removing files and directories, renaming and moving objects, checking existence, querying metadata, managing permissions, and opening low-level streams for direct I/O.
+
+## Delete files and directories
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var conn = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        conn.Connect();
+
+        // Delete a single file
+        conn.DeleteFile("/full/or/relative/path/to/file");
+
+        // Delete a directory and everything inside it
+        conn.DeleteDirectory("/path/to/directory");
+
+        // Remove all contents of a directory without deleting the directory itself
+        conn.EmptyDirectory("/path/to/directory");
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var conn = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        await conn.Connect(token);
+
+        // Delete a single file
+        await conn.DeleteFile("/full/or/relative/path/to/file", token);
+
+        // Delete a directory and everything inside it
+        await conn.DeleteDirectory("/path/to/directory", token);
+
+        // Remove all contents of a directory without deleting the directory itself
+        await conn.EmptyDirectory("/path/to/directory", token);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Create a directory
+
+`CreateDirectory` creates the path and, when `force` is `true`, creates all intermediate directories as needed. It returns `true` if the directory was created and `false` if it already existed.
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var conn = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        conn.Connect();
+
+        // Create the full path, including any missing parent directories
+        conn.CreateDirectory("/test/path/that/should/be/created", true);
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var conn = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        await conn.Connect(token);
+
+        await conn.CreateDirectory("/test/path/that/should/be/created", true, token);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Rename and move objects
+
+`Rename` renames or moves any object (file or directory) from one path to another. `MoveFile` and `MoveDirectory` are higher-level wrappers that accept an `FtpRemoteExists` mode to control conflict handling.
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var conn = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        conn.Connect();
+
+        // Rename a file or directory
+        conn.Rename("/full/or/relative/path/to/src",
+                    "/full/or/relative/path/to/dest");
+
+        // Move a file; overwrite the destination if it exists
+        conn.MoveFile("/old/path/file.txt", "/new/path/file.txt",
+            FtpRemoteExists.Overwrite);
+
+        // Move a directory; skip if the destination already exists
+        conn.MoveDirectory("/old/path/folder", "/new/path/folder",
+            FtpRemoteExists.Skip);
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var conn = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        await conn.Connect(token);
+
+        // Rename a file or directory
+        await conn.Rename("/full/or/relative/path/to/src",
+                          "/full/or/relative/path/to/dest", token);
+
+        // Move a file
+        await conn.MoveFile("/old/path/file.txt", "/new/path/file.txt",
+            FtpRemoteExists.Overwrite, token);
+
+        // Move a directory
+        await conn.MoveDirectory("/old/path/folder", "/new/path/folder",
+            FtpRemoteExists.Skip, token);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+Renaming directories is server-dependent. Some servers do not support it, and the failure is not a FluentFTP bug.
+</Note>
+
+## Check existence
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var conn = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        conn.Connect();
+
+        if (conn.FileExists("/full/or/relative/path/to/file")) {
+            // file exists on the server
+        }
+
+        if (conn.DirectoryExists("/full/or/relative/path")) {
+            // directory exists on the server
+        }
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var conn = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        await conn.Connect(token);
+
+        if (await conn.FileExists("/full/or/relative/path/to/file", token)) {
+            // file exists on the server
+        }
+
+        if (await conn.DirectoryExists("/full/or/relative/path", token)) {
+            // directory exists on the server
+        }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Query file metadata
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var conn = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        conn.Connect();
+
+        // Get file size in bytes (-1 if unknown)
+        long size = conn.GetFileSize("/full/or/relative/path/to/file");
+
+        // Get the last-modified timestamp
+        DateTime modified = conn.GetModifiedTime("/public_html/index.html");
+
+        // Update the last-modified timestamp
+        conn.SetModifiedTime("/public_html/index.html", DateTime.UtcNow);
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var conn = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        await conn.Connect(token);
+
+        long size = await conn.GetFileSize("/full/or/relative/path/to/file", -1, token);
+        DateTime modified = await conn.GetModifiedTime("/public_html/index.html", token);
+        await conn.SetModifiedTime("/public_html/index.html", DateTime.UtcNow, token);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## List directory contents
+
+`GetListing` returns an array of `FtpListItem` objects with full metadata. `GetNameListing` returns only the file and folder names. `GetObjectInfo` fetches metadata for a single path.
+
+<Tabs>
+  <Tab title="Sync">
+    ```csharp
+    using (var conn = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        conn.Connect();
+
+        // Recursive listing with full metadata
+        foreach (var item in conn.GetListing("/htdocs", FtpListOption.Recursive)) {
+            switch (item.Type) {
+                case FtpObjectType.Directory:
+                    Console.WriteLine("Directory: " + item.FullName);
+                    Console.WriteLine("Modified:  " + conn.GetModifiedTime(item.FullName));
+                    break;
+
+                case FtpObjectType.File:
+                    Console.WriteLine("File:      " + item.FullName);
+                    Console.WriteLine("Size:      " + conn.GetFileSize(item.FullName));
+                    Console.WriteLine("Modified:  " + conn.GetModifiedTime(item.FullName));
+                    Console.WriteLine("Chmod:     " + conn.GetChmod(item.FullName));
+                    break;
+            }
+        }
+
+        // Names only (faster, no metadata)
+        string[] names = conn.GetNameListing("/htdocs");
+
+        // Info for a single object
+        FtpListItem info = conn.GetObjectInfo("/public_html/index.html",
+            dateModified: true);
+    }
+    ```
+  </Tab>
+  <Tab title="Async">
+    ```csharp
+    var token = new CancellationToken();
+    using (var conn = new AsyncFtpClient("127.0.0.1", "ftptest", "ftptest")) {
+        await conn.Connect(token);
+
+        foreach (var item in await conn.GetListing("/htdocs", FtpListOption.Recursive, token)) {
+            switch (item.Type) {
+                case FtpObjectType.Directory:
+                    Console.WriteLine("Directory: " + item.FullName);
+                    Console.WriteLine("Modified:  " + await conn.GetModifiedTime(item.FullName, token));
+                    break;
+
+                case FtpObjectType.File:
+                    Console.WriteLine("File:      " + item.FullName);
+                    Console.WriteLine("Size:      " + await conn.GetFileSize(item.FullName, -1, token));
+                    Console.WriteLine("Modified:  " + await conn.GetModifiedTime(item.FullName, token));
+                    Console.WriteLine("Chmod:     " + await conn.GetChmod(item.FullName, token));
+                    break;
+            }
+        }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Working directory
+
+```csharp
+using (var conn = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+    conn.Connect();
+
+    // Change the working directory
+    conn.SetWorkingDirectory("/public_html");
+
+    // Read the current working directory
+    string cwd = conn.GetWorkingDirectory();
+}
+```
+
+## File permissions and chmod
+
+`SetFilePermissions` and `Chmod` both change Unix permissions. `GetFilePermissions` returns an `FtpListItem` and `GetChmod` returns the numeric chmod value.
+
+```csharp
+using (var conn = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+    conn.Connect();
+
+    // Set permissions using a numeric mode
+    conn.Chmod("/public_html/script.sh", 755);
+
+    // Set permissions using FtpPermission flags
+    conn.SetFilePermissions("/public_html/script.sh",
+        FtpPermission.Read | FtpPermission.Write | FtpPermission.Execute,
+        FtpPermission.Read | FtpPermission.Execute,
+        FtpPermission.Read | FtpPermission.Execute);
+
+    // Read the current chmod value
+    int chmod = conn.GetChmod("/public_html/script.sh");
+
+    // Read permissions as a list item
+    FtpListItem perms = conn.GetFilePermissions("/public_html/script.sh");
+}
+```
+
+## Low-level stream access
+
+Use `OpenRead`, `OpenWrite`, and `OpenAppend` when you need a raw `Stream` for custom I/O. Always dispose the stream when you are finished to release the underlying FTP data connection.
+
+```csharp
+using (var conn = new FtpClient("127.0.0.1", "ftptest", "ftptest")) {
+    conn.Connect();
+
+    // Open a remote file for reading
+    using (Stream readStream = conn.OpenRead("/public_html/data.bin")) {
+        // read from readStream
+    }
+
+    // Open a remote file for writing (creates or overwrites)
+    using (Stream writeStream = conn.OpenWrite("/public_html/output.bin")) {
+        // write to writeStream
+    }
+
+    // Open a remote file for appending
+    using (Stream appendStream = conn.OpenAppend("/public_html/log.txt")) {
+        // write to appendStream
+    }
+}
+```
+
+<Tip>
+Prefer the high-level `UploadFile` / `DownloadFile` methods for most scenarios. The low-level stream API is intended for cases where you need streaming I/O, partial transfers, or integration with other stream-based code.
+</Tip>

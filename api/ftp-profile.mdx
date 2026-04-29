@@ -1,0 +1,121 @@
+---
+title: "FtpProfile — reusable FTP connection profile"
+description: "API reference for FtpProfile, which stores a verified set of connection parameters returned by AutoDetect. Reuse it to skip probing on reconnects."
+---
+
+`FtpProfile` stores a complete, verified set of connection parameters that are known to work with a particular FTP server. FluentFTP's `AutoDetect()` method probes the server and returns a list of working `FtpProfile` objects. You can persist a profile and use it to reconnect without repeating the detection phase, or feed it directly to `Connect(FtpProfile)` or `AutoConnect()`.
+
+```csharp
+// Discover working profiles once
+var profiles = client.AutoDetect(firstOnly: true);
+var profile = profiles[0];
+
+// Reconnect any time later using the known-good profile
+client.Connect(profile);
+```
+
+---
+
+## Properties
+
+<ResponseField name="Host" type="string">
+  The hostname or IP address of the FTP server this profile was discovered for.
+</ResponseField>
+
+<ResponseField name="Credentials" type="NetworkCredential">
+  The username and password that were used and verified during auto-detection.
+</ResponseField>
+
+<ResponseField name="Encryption" type="FtpEncryptionMode" default="FtpEncryptionMode.None">
+  The encryption mode that was found to work: `None`, `Explicit`, `Implicit`, or `Auto`. See [FtpEncryptionMode](/api/enums#ftpencryptionmode).
+</ResponseField>
+
+<ResponseField name="Protocols" type="SslProtocols" default="SslProtocols.None">
+  The TLS protocol version(s) that were negotiated successfully during auto-detection.
+</ResponseField>
+
+<ResponseField name="DataConnection" type="FtpDataConnectionType" default="FtpDataConnectionType.PASV">
+  The data connection type that worked during testing. See [FtpDataConnectionType](/api/enums#ftpdataconnectiontype).
+</ResponseField>
+
+<ResponseField name="Encoding" type="System.Text.Encoding">
+  The text encoding that was determined to be compatible with the server (typically `UTF8` or `ASCII`).
+</ResponseField>
+
+<ResponseField name="EncodingVerified" type="bool" default="true">
+  `true` if the server explicitly advertised support for the chosen encoding. When `false`, the encoding was inferred as the best available option and may produce issues with international characters.
+</ResponseField>
+
+<ResponseField name="Timeout" type="int" default="0">
+  A working connection timeout in milliseconds found during detection, or `0` to use the client default.
+</ResponseField>
+
+<ResponseField name="SocketPollInterval" type="int" default="0">
+  A working socket-poll interval found during detection, or `0` to use the client default.
+</ResponseField>
+
+<ResponseField name="RetryAttempts" type="int" default="0">
+  A working retry count found during detection, or `0` to use the client default.
+</ResponseField>
+
+---
+
+## Methods
+
+<ResponseField name="ToCode()" type="string">
+  Generates a complete C# code snippet that reconstructs the connection using this profile. Useful for embedding a detected profile permanently into application code.
+
+```csharp
+var profiles = client.AutoDetect(firstOnly: true);
+Console.WriteLine(profiles[0].ToCode());
+```
+
+Example output:
+
+```csharp
+var client = new FtpClient();
+client.LoadProfile(new FtpProfile {
+    Host = "ftp.example.com",
+    Credentials = new NetworkCredential("user", "pass"),
+    Encryption = FtpEncryptionMode.Explicit,
+    Protocols = SslProtocols.Tls12,
+    DataConnection = FtpDataConnectionType.PASV,
+    Encoding = System.Text.Encoding.UTF8,
+});
+client.ValidateCertificate += (control, e) => { e.Accept = true; };
+client.Connect();
+```
+</ResponseField>
+
+---
+
+## Using a profile to connect
+
+```csharp
+using FluentFTP;
+using System.Net;
+
+var client = new FtpClient("ftp.example.com",
+    new NetworkCredential("user", "secret"));
+
+// Auto-detect and connect in one call
+var profile = client.AutoConnect();
+
+if (profile != null)
+{
+    Console.WriteLine($"Connected with {profile.Encryption} encryption " +
+                      $"and {profile.DataConnection} data connection.");
+}
+else
+{
+    Console.WriteLine("Could not find a working connection profile.");
+}
+```
+
+<Tip>
+  Store the profile object (for example, serialised to JSON) so you can pass it directly to `client.Connect(profile)` on subsequent runs, skipping the probing overhead entirely.
+</Tip>
+
+<Note>
+  When `EncodingVerified` is `false`, FluentFTP emits a warning comment in `ToCode()` output. Consider testing listings with international filenames before committing to that encoding in production.
+</Note>
